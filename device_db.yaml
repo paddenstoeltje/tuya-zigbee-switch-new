@@ -6160,7 +6160,7 @@ MODULE_AVATTO_P2D_TS0001:
   old_zb_models: null
   stock_manufacturer_id: 4417
   stock_image_type: 54179
-  firmware_image_type: 47120
+  firmware_image_type: 43527
   build: yes
   status: experimental
   info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
@@ -6186,7 +6186,7 @@ MODULE_AVATTO_P2D_TS0002:
   old_zb_models: null
   stock_manufacturer_id: 4417
   stock_image_type: 54179
-  firmware_image_type: 47121
+  firmware_image_type: 43528
   build: yes
   status: experimental
   info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
@@ -6212,7 +6212,7 @@ MODULE_AVATTO_P2D_TS0004:
   old_zb_models: null
   stock_manufacturer_id: 4417
   stock_image_type: 54179
-  firmware_image_type: 47122
+  firmware_image_type: 43529
   build: yes
   status: experimental
   info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
