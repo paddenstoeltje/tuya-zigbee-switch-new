@@ -1,0 +1,1045 @@
+diff --git a/device_db.yaml b/device_db.yaml
+index 2c8fa8f..af28338 100644
+--- a/device_db.yaml
++++ b/device_db.yaml
+@@ -6138,4 +6138,81 @@ SWITCH_ZEMISMART_TS0601_6GANG:
+   status: in_progress
+   info: Needs pinout. Secondary MCU. 6-gang!
+   threads: https://github.com/romasku/tuya-zigbee-switch/issues/209
+-  store: https://www.zemismart.com/products/tb26-6
+\ No newline at end of file
++  store: https://www.zemismart.com/products/tb26-6
++MODULE_AVATTO_P2D_TS0001:
++  human_name: AVATTO ZWSM16-1 push2dim
++  category: module
++  power: mains
++  neutral: required
++  output: relay
++  device_type: router
++  stock_model_name: TS0001
++  stock_manufacturer_name: _TZ3000_4rbqgcuv
++  stock_converter_manufacturer: Tuya
++  stock_converter_model: TS0001_switch_module
++  override_z2m_device: ZWSM16-1-P2D
++  tuya_module: ZTU
++  mcu_family: Telink
++  mcu: TLSR8258
++  config_str: 4rbqgcuv;TS0001-P2D;BC2u;LD2i;PC0D3u;
++  alt_config_str: null
++  old_manufacturer_names: null
++  old_zb_models: null
++  stock_manufacturer_id: 4417
++  stock_image_type: 54179
++  firmware_image_type: 47120
++  build: yes
++  status: experimental
++  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
++
++MODULE_AVATTO_P2D_TS0002:
++  human_name: AVATTO ZWSM16-2 push2dim
++  category: module
++  power: mains
++  neutral: required
++  output: relay
++  device_type: router
++  stock_model_name: TS0002
++  stock_manufacturer_name: _TZ3000_mtnpt6ws
++  stock_converter_manufacturer: Tuya
++  stock_converter_model: TS0002_limited
++  override_z2m_device: ZWSM16-2-P2D
++  tuya_module: ZTU
++  mcu_family: Telink
++  mcu: TLSR8258
++  config_str: mtnpt6ws;TS0002-P2D;BC2u;LD2i;PC0D3u;PD4D7u;
++  alt_config_str: null
++  old_manufacturer_names: null
++  old_zb_models: null
++  stock_manufacturer_id: 4417
++  stock_image_type: 54179
++  firmware_image_type: 47121
++  build: yes
++  status: experimental
++  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
++
++MODULE_AVATTO_P2D_TS0004:
++  human_name: AVATTO ZWSM16-4 push2dim
++  category: module
++  power: mains
++  neutral: required
++  output: relay
++  device_type: router
++  stock_model_name: TS0004
++  stock_manufacturer_name: _TZ3000_5ajpkyq6
++  stock_converter_manufacturer: Tuya
++  stock_converter_model: TS0004_switch_module_2
++  override_z2m_device: ZWSM16-4-P2D
++  tuya_module: ZTU
++  mcu_family: Telink
++  mcu: TLSR8258
++  config_str: 5ajpkyq6;TS0004-P2D;BC2u;LD2i;PC0D3u;PD4D7u;PC1B6u;PC4A0u;
++  alt_config_str: null
++  old_manufacturer_names: null
++  old_zb_models: null
++  stock_manufacturer_id: 4417
++  stock_image_type: 54179
++  firmware_image_type: 47122
++  build: yes
++  status: experimental
++  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
+diff --git a/helper_scripts/make_z2m_custom_converters.py b/helper_scripts/make_z2m_custom_converters.py
+index f8ac86d..d6fd284 100644
+--- a/helper_scripts/make_z2m_custom_converters.py
++++ b/helper_scripts/make_z2m_custom_converters.py
+@@ -43,11 +43,15 @@ if __name__ == "__main__":
+         cover_switch_cnt = 0
+         cover_cnt = 0
+         indicators_cnt = 0
++        p2d_cnt = 0
+         has_dedicated_net_led = False
+         has_battery_cluster = False
+         for peripheral in peripherals:
+             if peripheral == "SLP" or peripheral == "M":
+                 continue
++            if peripheral[0] == "P":
++                p2d_cnt += 1
++                continue
+             if peripheral[0] == "R":
+                 relay_cnt += 1
+             if peripheral[0] == "S":
+@@ -105,11 +109,21 @@ if __name__ == "__main__":
+         else:
+             cover_names = [f"cover_{index}" for index in range(cover_cnt)]
+ 
++        if p2d_cnt == 1:
++            p2d_names = ["light"]
++        elif p2d_cnt == 2:
++            p2d_names = ["light_left", "light_right"]
++        elif p2d_cnt == 3:
++            p2d_names = ["light_left", "light_middle", "light_right"]
++        else:
++            p2d_names = [f"light_{index + 1}" for index in range(p2d_cnt)]
++
+         devices.append(
+             {
+                 "zb_models": [zb_model] + (device.get("old_zb_models") or []),
+                 "model": device.get("override_z2m_device")
+                 or device["stock_converter_model"],
++                "p2dNames": p2d_names,
+                 "switchNames": switch_names,
+                 "relayNames": relay_names,
+                 "relayIndicatorNames": relay_names[:indicators_cnt],
+diff --git a/helper_scripts/templates/switch_custom.js.jinja b/helper_scripts/templates/switch_custom.js.jinja
+index a70452c..71a23f3 100644
+--- a/helper_scripts/templates/switch_custom.js.jinja
++++ b/helper_scripts/templates/switch_custom.js.jinja
+@@ -3,6 +3,7 @@ const {
+     enumLookup,
+     deviceEndpoints,
+     onOff,
++    light,
+     text,
+     binary,
+     windowCovering,
+@@ -358,6 +359,49 @@ const romasku = {
+             description: "Reverse motor direction (swap OPEN/CLOSE relays)",
+             entityCategory: "config",
+         }),
++    p2dPulseMs: (endpointNames) =>
++        numeric({
++            name: "pulse_ms", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff10, type: 0x21 }, // uint16
++            description: "Length of the on/off toggle pulse sent to the driver",
++            valueMin: 20, valueMax: 1000, unit: "ms", entityCategory: "config",
++        }),
++    p2dTimeBeforeDimMs: (endpointNames) =>
++        numeric({
++            name: "time_before_dim_ms", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff11, type: 0x21 }, // uint16
++            description: "How long the relay stays closed before the driver starts ramping",
++            valueMin: 200, valueMax: 3000, unit: "ms", entityCategory: "config",
++        }),
++    p2dMaxDimTimeMs: (endpointNames) =>
++        numeric({
++            name: "max_dim_time_ms", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff12, type: 0x21 }, // uint16
++            description: "Time for a full 0..100% brightness sweep of the driver",
++            valueMin: 500, valueMax: 10000, unit: "ms", entityCategory: "config",
++        }),
++    p2dFlipPulseMs: (endpointNames) =>
++        numeric({
++            name: "flip_pulse_ms", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff13, type: 0x21 }, // uint16
++            description: "Short throwaway hold used to flip the ramp direction",
++            valueMin: 20, valueMax: 500, unit: "ms", entityCategory: "config",
++        }),
++    p2dMinLevel: (endpointNames) =>
++        numeric({
++            name: "min_level", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff14, type: 0x20 }, // uint8
++            description: "Lowest reachable brightness level (1..254)",
++            valueMin: 1, valueMax: 254, entityCategory: "config",
++        }),
++    p2dNextDir: (endpointNames) =>
++        enumLookup({
++            name: "next_dim_direction", endpointNames,
++            cluster: "genOnOff", attribute: { ID: 0xff15, type: 0x30 }, // enum8
++            lookup: { up: 0, down: 1 },
++            description: "Direction the next hold will ramp (diagnostic / manual re-sync)",
++            entityCategory: "config",
++        }),
+ };
+ 
+ const definitions = [
+@@ -371,7 +415,7 @@ const definitions = [
+         model: "{{device.model}}",
+         vendor: "Tuya-custom",
+         description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+-        {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else device.coverNames[0]) %}
++        {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverNames[0] if device.coverNames else device.p2dNames[0])) %}
+         extend: [
+             {% if device.has_battery_cluster %}
+             romasku.batteryPercentage(),
+@@ -414,8 +458,11 @@ const definitions = [
+                 {%- for coverName in device.coverNames -%}
+                     "{{coverName}}": {{loop.index + (device.switchNames | length) + (device.relayNames | length) + (device.coverSwitchNames | length)}},{{" "}}
+                 {%- endfor -%}
++                {%- for p2dName in device.p2dNames -%}
++                    "{{p2dName}}": {{loop.index + (device.switchNames | length) + (device.relayNames | length) + (device.coverSwitchNames | length) + (device.coverNames | length)}},{{" "}}
++                {%- endfor -%}
+             } }),
+-            {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverSwitchNames[0] if device.coverSwitchNames else device.coverNames[0])) %}
++            {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverSwitchNames[0] if device.coverSwitchNames else (device.coverNames[0] if device.coverNames else device.p2dNames[0]))) %}
+             romasku.deviceConfig("device_config", "{{first_endpoint}}"),
+             romasku.multiPressResetCount("multi_press_reset_count", "{{first_endpoint}}"),
+             {% if device.has_dedicated_net_led %}
+@@ -424,6 +471,15 @@ const definitions = [
+             {% if device.relayNames %}
+             onOff({ endpointNames: {{device.relayNames | tojson }} }),
+             {% endif %}
++            {% if device.p2dNames %}
++            light({ endpointNames: {{device.p2dNames | tojson }}, configureReporting: true }),
++            romasku.p2dPulseMs({{device.p2dNames | tojson }}),
++            romasku.p2dTimeBeforeDimMs({{device.p2dNames | tojson }}),
++            romasku.p2dMaxDimTimeMs({{device.p2dNames | tojson }}),
++            romasku.p2dFlipPulseMs({{device.p2dNames | tojson }}),
++            romasku.p2dMinLevel({{device.p2dNames | tojson }}),
++            romasku.p2dNextDir({{device.p2dNames | tojson }}),
++            {% endif %}
+             {% for switchName in device.switchNames %}
+             romasku.pressAction("{{switchName}}_press_action", "{{switchName}}"),
+             romasku.switchMode("{{switchName}}_mode", "{{switchName}}"),
+diff --git a/src/device_config/config_parser.c b/src/device_config/config_parser.c
+index 16007aa..0a99455 100644
+--- a/src/device_config/config_parser.c
++++ b/src/device_config/config_parser.c
+@@ -7,6 +7,7 @@
+ #include "zigbee/cover_cluster.h"
+ #include "zigbee/cover_switch_cluster.h"
+ #include "zigbee/group_cluster.h"
++#include "zigbee/p2d_cluster.h"
+ #include "zigbee/relay_cluster.h"
+ #include "zigbee/poll_control_cluster.h"
+ #include "zigbee/switch_cluster.h"
+@@ -19,6 +20,7 @@
+ #include "base_components/battery.h"
+ #include "config_nv.h"
+ #include "device_config/device_params_nv.h"
++#include "device_config/nvm_items.h"
+ #include "device_config/reset.h"
+ #include "hal/system.h"
+ #include "hal/zigbee.h"
+@@ -62,6 +64,9 @@ uint8_t cover_switch_clusters_cnt = 0;
+ zigbee_cover_cluster cover_clusters[3];
+ uint8_t cover_clusters_cnt = 0;
+ 
++zigbee_p2d_cluster p2d_clusters[MAX_P2D];
++uint8_t p2d_clusters_cnt = 0;
++
+ hal_zigbee_cluster  clusters[32];
+ hal_zigbee_endpoint endpoints[10];
+ 
+@@ -230,6 +235,40 @@ void parse_config() {
+ 
+             relays_cnt++;
+             relay_clusters_cnt++;
++        } else if (entry[0] == 'P') {
++            // Push-2-Dim light: P<relay_pin>[<button_pin><pull>]
++            //   e.g. PC0        -> relay on C0, no local button
++            //        PC0D3u     -> relay on C0, local wall button on D3 pull-up
++            hal_gpio_pin_t relay_pin = hal_gpio_parse_pin(entry + 1);
++            hal_gpio_init(relay_pin, 0, HAL_GPIO_PULL_NONE);
++            relays[relays_cnt].pin         = relay_pin;
++            relays[relays_cnt].on_high     = 1;
++            relays[relays_cnt].is_latching = 0;
++            relay_t *light_relay = &relays[relays_cnt++];
++
++            button_t *light_button = NULL;
++            if (entry[3] != '\0') {
++                hal_gpio_pin_t  btn_pin = hal_gpio_parse_pin(entry + 3);
++                hal_gpio_pull_t pull    = hal_gpio_parse_pull(entry + 5);
++                hal_gpio_init(btn_pin, 1, pull);
++
++                buttons[buttons_cnt].pin = btn_pin;
++                // Long-press is not used by push2dim (dimming is derived from
++                // the hold duration), so keep it out of the way.
++                buttons[buttons_cnt].long_press_duration_ms  = 60000;
++                buttons[buttons_cnt].multi_press_duration_ms = 800;
++                buttons[buttons_cnt].debounce_delay_ms       = debounce_ms;
++                buttons[buttons_cnt].on_multi_press          = on_multi_press_reset;
++                if (entry[5] == 'd') {
++                    buttons[buttons_cnt].pressed_when_high = 1;
++                }
++                light_button = &buttons[buttons_cnt++];
++            }
++
++            p2d_clusters[p2d_clusters_cnt].p2d_idx = p2d_clusters_cnt;
++            p2d_clusters[p2d_clusters_cnt].relay   = light_relay;
++            p2d_clusters[p2d_clusters_cnt].button  = light_button;
++            p2d_clusters_cnt++;
+         } else if (entry[0] == 'X') {
+             hal_gpio_pin_t  open_pin  = hal_gpio_parse_pin(entry + 1);
+             hal_gpio_pin_t  close_pin = hal_gpio_parse_pin(entry + 3);
+@@ -299,7 +338,8 @@ void parse_config() {
+            cover_clusters_cnt);
+ 
+     uint8_t total_endpoints = switch_clusters_cnt + relay_clusters_cnt +
+-                              cover_switch_clusters_cnt + cover_clusters_cnt;
++                              cover_switch_clusters_cnt + cover_clusters_cnt +
++                              p2d_clusters_cnt;
+ 
+     hal_zigbee_cluster *cluster_ptr = clusters;
+ 
+@@ -384,6 +424,20 @@ void parse_config() {
+                                       &endpoints[cover_base + index]);
+     }
+ 
++    int p2d_base = switch_clusters_cnt + relay_clusters_cnt +
++                   cover_switch_clusters_cnt + cover_clusters_cnt;
++    for (int index = 0; index < p2d_clusters_cnt; index++) {
++        if (p2d_base + index != 0) {
++            cluster_ptr += endpoints[p2d_base + index - 1].cluster_count;
++            endpoints[p2d_base + index].clusters = cluster_ptr;
++        }
++        p2d_cluster_add_to_endpoint(&p2d_clusters[index],
++                                    &endpoints[p2d_base + index]);
++        // Group cluster is stateless, safe to add to multiple endpoints
++        group_cluster_add_to_endpoint(&group_cluster,
++                                      &endpoints[p2d_base + index]);
++    }
++
+     hal_zigbee_init(endpoints, total_endpoints);
+     while (cursor != (char *)device_config_str.data) {
+         cursor--;
+diff --git a/src/device_config/nvm_items.h b/src/device_config/nvm_items.h
+index 4b3a0f5..d2417a6 100644
+--- a/src/device_config/nvm_items.h
++++ b/src/device_config/nvm_items.h
+@@ -28,4 +28,9 @@
+ #define NV_ITEM_MULTI_PRESS_RESET_COUNT    33
+ #define NV_ITEM_POLL_CONTROL_CONFIG        34
+ 
++// Push-2-Dim light clusters. p2d_idx is a zero-based index (first light == 0).
++#define MAX_P2D                            5
++#define NV_ITEM_P2D_CLUSTER_DATA(p2d_idx) \
++        (35 + (p2d_idx))
++
+ #endif /* DEVICE_CONFIG_NVM_ITEMS_H_ */
+diff --git a/src/telink/Makefile b/src/telink/Makefile
+index 1bccff0..6402920 100644
+--- a/src/telink/Makefile
++++ b/src/telink/Makefile
+@@ -160,6 +160,7 @@ COMMON_SOURCES := \
+ 	$(SRC_DIR)/zigbee/general_commands.c \
+ 	$(SRC_DIR)/zigbee/group_cluster.c \
+ 	$(SRC_DIR)/zigbee/relay_cluster.c \
++	$(SRC_DIR)/zigbee/p2d_cluster.c \
+ 	$(SRC_DIR)/zigbee/switch_cluster.c \
+ 	$(SRC_DIR)/zigbee/cover_switch_cluster.c \
+ 	$(SRC_DIR)/zigbee/cover_cluster.c \
+diff --git a/src/zigbee/consts.h b/src/zigbee/consts.h
+index 14f117c..e401a8e 100644
+--- a/src/zigbee/consts.h
++++ b/src/zigbee/consts.h
+@@ -64,6 +64,17 @@
+ #define ZCL_ATTR_ONOFF_INDICATOR_MODE     0xff01
+ #define ZCL_ATTR_ONOFF_INDICATOR_STATE    0xff02
+ 
++// Push-2-Dim light config (manufacturer-specific, carried on the OnOff cluster)
++#define ZCL_ATTR_P2D_PULSE_MS             0xff10
++#define ZCL_ATTR_P2D_TIME_BEFORE_DIM_MS   0xff11
++#define ZCL_ATTR_P2D_MAX_DIM_TIME_MS      0xff12
++#define ZCL_ATTR_P2D_FLIP_PULSE_MS        0xff13
++#define ZCL_ATTR_P2D_MIN_LEVEL            0xff14
++#define ZCL_ATTR_P2D_NEXT_DIR             0xff15
++
++// Level control cluster
++#define ZCL_ATTR_LEVEL_CURRENT_LEVEL      0x0000
++
+ // OnOff configuration cluster
+ 
+ #define ZCL_ATTR_ONOFF_CONFIGURATION_SWITCH_TYPE               0x0000
+diff --git a/src/zigbee/general_commands.c b/src/zigbee/general_commands.c
+index 52602b7..41d238d 100644
+--- a/src/zigbee/general_commands.c
++++ b/src/zigbee/general_commands.c
+@@ -3,6 +3,7 @@
+ #include "cover_cluster.h"
+ #include "cover_switch_cluster.h"
+ #include "hal/printf_selector.h"
++#include "p2d_cluster.h"
+ #include "poll_control_cluster.h"
+ #include "relay_cluster.h"
+ #include "switch_cluster.h"
+@@ -18,7 +19,11 @@ static void zigbee_on_attr_change(uint8_t endpoint, uint16_t cluster_id,
+     } else if (cluster_id == ZCL_CLUSTER_COVER_SWITCH_CONFIG) {
+         cover_switch_cluster_callback_attr_write_trampoline(endpoint, attribute_id);
+     } else if (cluster_id == ZCL_CLUSTER_ON_OFF) {
+-        relay_cluster_callback_attr_write_trampoline(endpoint, attribute_id);
++        if (p2d_is_p2d_endpoint(endpoint)) {
++            p2d_cluster_callback_attr_write_trampoline(endpoint, attribute_id);
++        } else {
++            relay_cluster_callback_attr_write_trampoline(endpoint, attribute_id);
++        }
+     } else if (cluster_id == ZCL_CLUSTER_WINDOW_COVERING) {
+         cover_cluster_callback_attr_write_trampoline(endpoint, attribute_id);
+     }
+diff --git a/src/zigbee/p2d_cluster.c b/src/zigbee/p2d_cluster.c
+new file mode 100644
+index 0000000..c36492d
+--- /dev/null
++++ b/src/zigbee/p2d_cluster.c
+@@ -0,0 +1,545 @@
++#include "p2d_cluster.h"
++#include "cluster_common.h"
++#include "consts.h"
++#include "device_config/nvm_items.h"
++#include "hal/nvm.h"
++#include "hal/printf_selector.h"
++#include "hal/tasks.h"
++#include "hal/timer.h"
++#include "hal/zigbee.h"
++
++#include <stddef.h>
++
++// ---------------------------------------------------------------------------
++// forward declarations
++// ---------------------------------------------------------------------------
++
++static hal_zigbee_cmd_result_t
++p2d_onoff_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_id,
++                        void *cmd_payload, uint16_t cmd_payload_len);
++static hal_zigbee_cmd_result_t
++p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_id,
++                        void *cmd_payload, uint16_t cmd_payload_len);
++
++static void p2d_on_button_press(zigbee_p2d_cluster *cluster);
++static void p2d_on_button_release(zigbee_p2d_cluster *cluster);
++
++static void p2d_store_nv(zigbee_p2d_cluster *cluster);
++static void p2d_load_nv(zigbee_p2d_cluster *cluster);
++static void p2d_report_state(zigbee_p2d_cluster *cluster);
++
++zigbee_p2d_cluster *p2d_cluster_by_endpoint[10];
++
++// ---------------------------------------------------------------------------
++// small helpers
++// ---------------------------------------------------------------------------
++
++static uint8_t clamp_level(zigbee_p2d_cluster *c, int32_t level) {
++    if (level < (int32_t)c->min_level) {
++        return c->min_level;
++    }
++    if (level > 254) {
++        return 254;
++    }
++    return (uint8_t)level;
++}
++
++// milliseconds of ramp needed to change the level by `delta_level` steps.
++static uint32_t ramp_ms_for_delta(zigbee_p2d_cluster *c, uint8_t delta_level) {
++    return (uint32_t)delta_level * c->max_dim_time_ms / 254;
++}
++
++// level change produced by holding the ramp for `ramp_ms` milliseconds.
++static uint8_t level_delta_for_ramp(zigbee_p2d_cluster *c, uint32_t ramp_ms) {
++    return (uint8_t)(ramp_ms * 254 / c->max_dim_time_ms);
++}
++
++static uint8_t opposite_dir(uint8_t dir) {
++    return dir == ZCL_LEVEL_MOVE_UP ? ZCL_LEVEL_MOVE_DOWN : ZCL_LEVEL_MOVE_UP;
++}
++
++// ---------------------------------------------------------------------------
++// pulse / ramp sequencer
++//
++// A sequence is a short list of {relay level, delay} steps that are played out
++// with the task scheduler. While a sequence runs `busy` is set and further
++// remote commands are ignored (mirrors the old Node-RED `blockNewCmd`). A
++// local button press cancels a running sequence and takes over the relay.
++// ---------------------------------------------------------------------------
++
++static void p2d_seq_finalize(zigbee_p2d_cluster *cluster) {
++    relay_off(cluster->relay);
++    cluster->on_off        = cluster->pending_on_off;
++    cluster->current_level = cluster->pending_level;
++    cluster->next_dir      = cluster->pending_next_dir;
++    cluster->busy          = 0;
++    p2d_report_state(cluster);
++    p2d_store_nv(cluster);
++}
++
++static void p2d_seq_run_step(void *arg) {
++    zigbee_p2d_cluster *cluster = (zigbee_p2d_cluster *)arg;
++
++    if (cluster->step_idx >= cluster->step_count) {
++        p2d_seq_finalize(cluster);
++        return;
++    }
++
++    p2d_seq_step_t *step = &cluster->steps[cluster->step_idx];
++    if (step->level) {
++        relay_on(cluster->relay);
++    } else {
++        relay_off(cluster->relay);
++    }
++    cluster->step_idx++;
++
++    cluster->seq_task.handler = p2d_seq_run_step;
++    cluster->seq_task.arg     = cluster;
++    hal_tasks_schedule(&cluster->seq_task, step->delay_ms);
++}
++
++static void p2d_seq_start(zigbee_p2d_cluster *cluster, uint8_t on_off,
++                          uint8_t level, uint8_t next_dir) {
++    cluster->pending_on_off  = on_off;
++    cluster->pending_level   = level;
++    cluster->pending_next_dir = next_dir;
++    cluster->step_idx        = 0;
++    cluster->busy            = 1;
++    p2d_seq_run_step(cluster);
++}
++
++static void p2d_cancel_sequence(zigbee_p2d_cluster *cluster) {
++    if (cluster->busy) {
++        hal_tasks_unschedule(&cluster->seq_task);
++        cluster->busy = 0;
++    }
++}
++
++// ---------------------------------------------------------------------------
++// remote command handling
++// ---------------------------------------------------------------------------
++
++// On/Off: a state change is a single toggle pulse. Redundant commands (already
++// in the requested state) are suppressed so we don't accidentally toggle the
++// driver the wrong way.
++static void p2d_set_onoff(zigbee_p2d_cluster *cluster, uint8_t target_on) {
++    if (cluster->busy || cluster->hold_active) {
++        return;
++    }
++    if (target_on == cluster->on_off) {
++        return;
++    }
++    cluster->steps[0] = (p2d_seq_step_t){ 1, cluster->pulse_ms };
++    cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
++    cluster->step_count = 2;
++    // Level and direction are preserved; the driver remembers brightness.
++    p2d_seq_start(cluster, target_on, cluster->current_level, cluster->next_dir);
++}
++
++// Level Control: move to an absolute target level (optionally turning on).
++static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
++                              uint8_t with_on_off) {
++    if (cluster->busy || cluster->hold_active) {
++        return;
++    }
++
++    if (target == 0) {
++        if (with_on_off) {
++            p2d_set_onoff(cluster, 0);
++        }
++        return;
++    }
++    target = clamp_level(cluster, target);
++
++    // --- light currently OFF ---
++    if (!cluster->on_off) {
++        if (!with_on_off) {
++            // MoveToLevel without OnOff does not switch the light on; just
++            // remember the requested level for the next power-on.
++            cluster->current_level = target;
++            p2d_report_state(cluster);
++            p2d_store_nv(cluster);
++            return;
++        }
++        // A hold from the off state turns the driver on and ramps UP from the
++        // minimum, so a single hold gets us to `target`.
++        uint32_t ramp = ramp_ms_for_delta(cluster, target - cluster->min_level);
++        cluster->steps[0] =
++            (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp };
++        cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
++        cluster->step_count = 2;
++        p2d_seq_start(cluster, 1, target, ZCL_LEVEL_MOVE_DOWN);
++        return;
++    }
++
++    // --- light currently ON ---
++    if (target == cluster->current_level) {
++        p2d_report_state(cluster);
++        return;
++    }
++
++    uint8_t needed_dir =
++        target < cluster->current_level ? ZCL_LEVEL_MOVE_DOWN : ZCL_LEVEL_MOVE_UP;
++    uint8_t  delta        = target > cluster->current_level
++                              ? target - cluster->current_level
++                              : cluster->current_level - target;
++    uint32_t ramp         = ramp_ms_for_delta(cluster, delta);
++    uint8_t  end_next_dir = opposite_dir(needed_dir);
++
++    if (needed_dir == cluster->next_dir) {
++        // Direction already correct: one hold does it.
++        cluster->steps[0] =
++            (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp };
++        cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
++        cluster->step_count = 2;
++    } else {
++        // Wrong direction: do a tiny hold to consume the current direction and
++        // flip it, then the real ramp. (Same trick as the old Node-RED flow.)
++        // The throwaway hold ramps `flip_pulse_ms` the wrong way, so extend the
++        // real ramp by the same amount to still land on `target`.
++        cluster->steps[0] =
++            (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + cluster->flip_pulse_ms };
++        cluster->steps[1] = (p2d_seq_step_t){ 0, cluster->flip_pulse_ms };
++        cluster->steps[2] =
++            (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp + cluster->flip_pulse_ms };
++        cluster->steps[3] = (p2d_seq_step_t){ 0, 0 };
++        cluster->step_count = 4;
++    }
++    p2d_seq_start(cluster, 1, target, end_next_dir);
++}
++
++// Level Control: relative step.
++static void p2d_step_level(zigbee_p2d_cluster *cluster, uint8_t step_mode,
++                           uint8_t step_size, uint8_t with_on_off) {
++    int32_t base   = cluster->on_off ? cluster->current_level : cluster->min_level;
++    int32_t target = step_mode == ZCL_LEVEL_MOVE_UP ? base + step_size
++                                                    : base - step_size;
++    if (target < cluster->min_level) {
++        target = cluster->min_level;
++    }
++    if (target > 254) {
++        target = 254;
++    }
++    p2d_move_to_level(cluster, (uint8_t)target, with_on_off);
++}
++
++// ---------------------------------------------------------------------------
++// hold handling (local wall button, or Level MOVE/STOP from a bound remote)
++//
++// The relay simply follows the hold: closed while held, open on release. When
++// released we interpret the gesture exactly the way the driver does, so our
++// tracked state stays in sync:
++//   - hold <= time_before_dim  -> the driver toggled on/off
++//   - longer hold              -> the driver ramped; apply the delta
++// ---------------------------------------------------------------------------
++
++static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
++    p2d_cancel_sequence(cluster);
++    cluster->hold_active     = 1;
++    cluster->hold_started_at = hal_millis();
++    relay_on(cluster->relay);
++}
++
++static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
++    if (!cluster->hold_active) {
++        return;
++    }
++    relay_off(cluster->relay);
++    cluster->hold_active = 0;
++
++    uint32_t held = hal_millis() - cluster->hold_started_at;
++
++    if (held <= cluster->time_before_dim_ms) {
++        // Short press -> toggle.
++        cluster->on_off = !cluster->on_off;
++    } else {
++        uint32_t ramp  = held - cluster->time_before_dim_ms;
++        uint8_t  delta = level_delta_for_ramp(cluster, ramp);
++        uint8_t  used_dir;
++
++        if (!cluster->on_off) {
++            // From off, the driver switches on and ramps up from the minimum.
++            cluster->on_off        = 1;
++            cluster->current_level = clamp_level(cluster, cluster->min_level + delta);
++            used_dir               = ZCL_LEVEL_MOVE_UP;
++        } else {
++            used_dir = cluster->next_dir;
++            int32_t nl = used_dir == ZCL_LEVEL_MOVE_UP
++                           ? (int32_t)cluster->current_level + delta
++                           : (int32_t)cluster->current_level - delta;
++            cluster->current_level = clamp_level(cluster, nl);
++        }
++        cluster->next_dir = opposite_dir(used_dir);
++    }
++
++    p2d_report_state(cluster);
++    p2d_store_nv(cluster);
++}
++
++// ---------------------------------------------------------------------------
++// Zigbee command trampolines
++// ---------------------------------------------------------------------------
++
++static hal_zigbee_cmd_result_t
++p2d_onoff_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_id,
++                        void *cmd_payload, uint16_t cmd_payload_len) {
++    (void)cluster_id;
++    (void)cmd_payload;
++    (void)cmd_payload_len;
++    zigbee_p2d_cluster *cluster = p2d_cluster_by_endpoint[endpoint];
++    if (cluster == NULL) {
++        return HAL_ZIGBEE_CMD_SKIPPED;
++    }
++
++    switch (command_id) {
++    case ZCL_CMD_ONOFF_ON:
++    case ZCL_CMD_ON_WITH_RECALL_GLOBAL_SCENE:
++        p2d_set_onoff(cluster, 1);
++        break;
++    case ZCL_CMD_ONOFF_OFF:
++    case ZCL_CMD_OFF_WITH_EFFECT:
++        p2d_set_onoff(cluster, 0);
++        break;
++    case ZCL_CMD_ONOFF_TOGGLE:
++        p2d_set_onoff(cluster, !cluster->on_off);
++        break;
++    default:
++        return HAL_ZIGBEE_CMD_SKIPPED;
++    }
++    return HAL_ZIGBEE_CMD_PROCESSED;
++}
++
++static hal_zigbee_cmd_result_t
++p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_id,
++                        void *cmd_payload, uint16_t cmd_payload_len) {
++    (void)cluster_id;
++    zigbee_p2d_cluster *cluster = p2d_cluster_by_endpoint[endpoint];
++    if (cluster == NULL) {
++        return HAL_ZIGBEE_CMD_SKIPPED;
++    }
++    uint8_t *p = (uint8_t *)cmd_payload;
++
++    switch (command_id) {
++    case ZCL_CMD_LEVEL_MOVE_TO_LEVEL:
++    case ZCL_CMD_LEVEL_MOVE_TO_LEVEL_WITH_ON_OFF:
++        if (p == NULL || cmd_payload_len < 1) {
++            return HAL_ZIGBEE_MALFORMED_COMMAND;
++        }
++        p2d_move_to_level(cluster, p[0],
++                          command_id == ZCL_CMD_LEVEL_MOVE_TO_LEVEL_WITH_ON_OFF);
++        break;
++
++    case ZCL_CMD_LEVEL_MOVE:
++    case ZCL_CMD_LEVEL_MOVE_WITH_ON_OFF:
++        // Start ramping; the STOP (or release) ends it. Direction is decided by
++        // the driver, so we only need to hold the relay.
++        p2d_hold_start(cluster);
++        break;
++
++    case ZCL_CMD_LEVEL_STEP:
++    case ZCL_CMD_LEVEL_STEP_WITH_ON_OFF:
++        if (p == NULL || cmd_payload_len < 2) {
++            return HAL_ZIGBEE_MALFORMED_COMMAND;
++        }
++        p2d_step_level(cluster, p[0], p[1],
++                       command_id == ZCL_CMD_LEVEL_STEP_WITH_ON_OFF);
++        break;
++
++    case ZCL_CMD_LEVEL_STOP:
++    case ZCL_CMD_LEVEL_STOP_WITH_ON_OFF:
++        p2d_hold_stop(cluster);
++        break;
++
++    default:
++        return HAL_ZIGBEE_CMD_SKIPPED;
++    }
++    return HAL_ZIGBEE_CMD_PROCESSED;
++}
++
++// ---------------------------------------------------------------------------
++// reporting + NV
++// ---------------------------------------------------------------------------
++
++static void p2d_report_state(zigbee_p2d_cluster *cluster) {
++    hal_zigbee_notify_attribute_changed(cluster->endpoint, ZCL_CLUSTER_ON_OFF,
++                                        ZCL_ATTR_ONOFF);
++    hal_zigbee_notify_attribute_changed(cluster->endpoint,
++                                        ZCL_CLUSTER_LEVEL_CONTROL,
++                                        ZCL_ATTR_LEVEL_CURRENT_LEVEL);
++}
++
++typedef struct {
++    uint8_t  on_off;
++    uint8_t  current_level;
++    uint8_t  next_dir;
++    uint8_t  startup_mode;
++    uint16_t pulse_ms;
++    uint16_t time_before_dim_ms;
++    uint16_t max_dim_time_ms;
++    uint16_t flip_pulse_ms;
++    uint8_t  min_level;
++} p2d_nv_config_t;
++
++static p2d_nv_config_t p2d_nv_buffer;
++
++static void p2d_store_nv(zigbee_p2d_cluster *cluster) {
++    p2d_nv_buffer.on_off             = cluster->on_off;
++    p2d_nv_buffer.current_level      = cluster->current_level;
++    p2d_nv_buffer.next_dir           = cluster->next_dir;
++    p2d_nv_buffer.startup_mode       = cluster->startup_mode;
++    p2d_nv_buffer.pulse_ms           = cluster->pulse_ms;
++    p2d_nv_buffer.time_before_dim_ms = cluster->time_before_dim_ms;
++    p2d_nv_buffer.max_dim_time_ms    = cluster->max_dim_time_ms;
++    p2d_nv_buffer.flip_pulse_ms      = cluster->flip_pulse_ms;
++    p2d_nv_buffer.min_level          = cluster->min_level;
++    hal_nvm_write(NV_ITEM_P2D_CLUSTER_DATA(cluster->p2d_idx),
++                  sizeof(p2d_nv_config_t), (uint8_t *)&p2d_nv_buffer);
++}
++
++static void p2d_load_nv(zigbee_p2d_cluster *cluster) {
++    hal_nvm_status_t st =
++        hal_nvm_read(NV_ITEM_P2D_CLUSTER_DATA(cluster->p2d_idx),
++                     sizeof(p2d_nv_config_t), (uint8_t *)&p2d_nv_buffer);
++    if (st != HAL_NVM_SUCCESS) {
++        return;
++    }
++    cluster->on_off             = p2d_nv_buffer.on_off;
++    cluster->current_level      = p2d_nv_buffer.current_level;
++    cluster->next_dir           = p2d_nv_buffer.next_dir;
++    cluster->startup_mode       = p2d_nv_buffer.startup_mode;
++    cluster->pulse_ms           = p2d_nv_buffer.pulse_ms;
++    cluster->time_before_dim_ms = p2d_nv_buffer.time_before_dim_ms;
++    cluster->max_dim_time_ms    = p2d_nv_buffer.max_dim_time_ms;
++    cluster->flip_pulse_ms      = p2d_nv_buffer.flip_pulse_ms;
++    cluster->min_level          = p2d_nv_buffer.min_level;
++    if (cluster->current_level < cluster->min_level) {
++        cluster->current_level = cluster->min_level;
++    }
++}
++
++// ---------------------------------------------------------------------------
++// attribute writes from the network (config changes)
++// ---------------------------------------------------------------------------
++
++uint8_t p2d_is_p2d_endpoint(uint8_t endpoint) {
++    return p2d_cluster_by_endpoint[endpoint] != NULL ? 1 : 0;
++}
++
++void p2d_cluster_callback_attr_write_trampoline(uint8_t endpoint,
++                                                uint16_t attribute_id) {
++    (void)attribute_id;
++    zigbee_p2d_cluster *cluster = p2d_cluster_by_endpoint[endpoint];
++    if (cluster == NULL) {
++        return;
++    }
++    if (cluster->min_level < 1) {
++        cluster->min_level = 1;
++    }
++    if (cluster->max_dim_time_ms == 0) {
++        cluster->max_dim_time_ms = 1;    // avoid divide-by-zero
++    }
++    p2d_store_nv(cluster);
++}
++
++// ---------------------------------------------------------------------------
++// setup
++// ---------------------------------------------------------------------------
++
++static void p2d_on_button_press(zigbee_p2d_cluster *cluster) {
++    p2d_hold_start(cluster);
++}
++
++static void p2d_on_button_release(zigbee_p2d_cluster *cluster) {
++    p2d_hold_stop(cluster);
++}
++
++void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
++                                 hal_zigbee_endpoint *endpoint) {
++    p2d_cluster_by_endpoint[endpoint->endpoint] = cluster;
++    cluster->endpoint = endpoint->endpoint;
++
++    // defaults (overridden by NV if present)
++    cluster->on_off             = 0;
++    cluster->current_level      = 254;
++    cluster->next_dir           = ZCL_LEVEL_MOVE_DOWN;
++    cluster->startup_mode       = ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS;
++    if (cluster->pulse_ms == 0) {
++        cluster->pulse_ms = 75;
++    }
++    if (cluster->time_before_dim_ms == 0) {
++        cluster->time_before_dim_ms = 1000;
++    }
++    if (cluster->max_dim_time_ms == 0) {
++        cluster->max_dim_time_ms = 3000;
++    }
++    if (cluster->flip_pulse_ms == 0) {
++        cluster->flip_pulse_ms = 100;
++    }
++    if (cluster->min_level == 0) {
++        cluster->min_level = 1;
++    }
++
++    p2d_load_nv(cluster);
++
++    cluster->busy        = 0;
++    cluster->hold_active = 0;
++    hal_tasks_init(&cluster->seq_task);
++    cluster->seq_task.arg = cluster;
++
++    // The relay is driven directly by this module; no relay-cluster callback.
++    cluster->relay->on_change      = NULL;
++    cluster->relay->callback_param = NULL;
++
++    if (cluster->button != NULL) {
++        cluster->button->on_press =
++            (ev_button_callback_t)p2d_on_button_press;
++        cluster->button->on_release =
++            (ev_button_callback_t)p2d_on_button_release;
++        cluster->button->on_long_press  = NULL;
++        cluster->button->callback_param = cluster;
++    }
++
++    // ---- On/Off cluster (server) ----
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 0, ZCL_ATTR_ONOFF,
++                         ZCL_DATA_TYPE_BOOLEAN, ATTR_READONLY, cluster->on_off);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 1, ZCL_ATTR_START_UP_ONOFF,
++                         ZCL_DATA_TYPE_ENUM8, ATTR_WRITABLE,
++                         cluster->startup_mode);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 2, ZCL_ATTR_P2D_PULSE_MS,
++                         ZCL_DATA_TYPE_UINT16, ATTR_WRITABLE, cluster->pulse_ms);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 3,
++                         ZCL_ATTR_P2D_TIME_BEFORE_DIM_MS, ZCL_DATA_TYPE_UINT16,
++                         ATTR_WRITABLE, cluster->time_before_dim_ms);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 4,
++                         ZCL_ATTR_P2D_MAX_DIM_TIME_MS, ZCL_DATA_TYPE_UINT16,
++                         ATTR_WRITABLE, cluster->max_dim_time_ms);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 5, ZCL_ATTR_P2D_FLIP_PULSE_MS,
++                         ZCL_DATA_TYPE_UINT16, ATTR_WRITABLE,
++                         cluster->flip_pulse_ms);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 6, ZCL_ATTR_P2D_MIN_LEVEL,
++                         ZCL_DATA_TYPE_UINT8, ATTR_WRITABLE, cluster->min_level);
++    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 7, ZCL_ATTR_P2D_NEXT_DIR,
++                         ZCL_DATA_TYPE_ENUM8, ATTR_WRITABLE, cluster->next_dir);
++
++    endpoint->clusters[endpoint->cluster_count].cluster_id      = ZCL_CLUSTER_ON_OFF;
++    endpoint->clusters[endpoint->cluster_count].attribute_count = 8;
++    endpoint->clusters[endpoint->cluster_count].attributes      =
++        cluster->onoff_attr_infos;
++    endpoint->clusters[endpoint->cluster_count].is_server    = 1;
++    endpoint->clusters[endpoint->cluster_count].cmd_callback = p2d_onoff_cb_trampoline;
++    endpoint->cluster_count++;
++
++    // ---- Level Control cluster (server) ----
++    SETUP_ATTR_FOR_TABLE(cluster->level_attr_infos, 0,
++                         ZCL_ATTR_LEVEL_CURRENT_LEVEL, ZCL_DATA_TYPE_UINT8,
++                         ATTR_READONLY, cluster->current_level);
++
++    endpoint->clusters[endpoint->cluster_count].cluster_id      =
++        ZCL_CLUSTER_LEVEL_CONTROL;
++    endpoint->clusters[endpoint->cluster_count].attribute_count = 1;
++    endpoint->clusters[endpoint->cluster_count].attributes      =
++        cluster->level_attr_infos;
++    endpoint->clusters[endpoint->cluster_count].is_server    = 1;
++    endpoint->clusters[endpoint->cluster_count].cmd_callback = p2d_level_cb_trampoline;
++    endpoint->cluster_count++;
++}
+diff --git a/src/zigbee/p2d_cluster.h b/src/zigbee/p2d_cluster.h
+new file mode 100644
+index 0000000..7dd2396
+--- /dev/null
++++ b/src/zigbee/p2d_cluster.h
+@@ -0,0 +1,83 @@
++#ifndef _P2D_CLUSTER_H_
++#define _P2D_CLUSTER_H_
++
++//
++// Push-2-Dim light cluster.
++//
++// Drives a single monostable relay pin whose output is wired to the push
++// input of a "push to dim" LED driver (e.g. Niko / Avatto push2dim armatures).
++//
++//   - A short pulse (default 75 ms) toggles the driver on/off.
++//   - Holding the relay closed makes the driver ramp its brightness. The ramp
++//     only starts after `time_before_dim_ms` of continuous closure, and a full
++//     0..254 sweep takes `max_dim_time_ms`. The ramp direction alternates
++//     between consecutive holds, so the firmware keeps track of the next
++//     direction itself (the driver gives no feedback).
++//
++// The cluster exposes a normal Zigbee dimmable light:
++//   - On/Off      (0x0006) with the OnOff attribute (0x0000)
++//   - Level Ctrl  (0x0008) with CurrentLevel        (0x0000)
++// plus manufacturer-specific timing attributes on the On/Off cluster so every
++// setting is configurable over Zigbee (see consts.h, 0xff10..0xff15).
++//
++
++#include "base_components/button.h"
++#include "base_components/relay.h"
++#include "hal/tasks.h"
++#include "hal/zigbee.h"
++#include <stdint.h>
++
++#define P2D_MAX_SEQ_STEPS    4
++
++typedef struct {
++    uint8_t  level;       // relay drive level for this step (1 = closed)
++    uint32_t delay_ms;    // how long to stay in this step before the next
++} p2d_seq_step_t;
++
++typedef struct {
++    uint8_t    endpoint;
++    uint8_t    p2d_idx;
++    relay_t *  relay;
++    button_t * button;    // optional local wall push button (may be NULL)
++
++    // ---- Zigbee-visible attributes (live storage) ----
++    uint8_t  on_off;              // On/Off      0x0006 / 0x0000
++    uint8_t  current_level;       // LevelCtrl   0x0008 / 0x0000  (1..254)
++    uint8_t  startup_mode;        // On/Off      0x0006 / 0x4003
++    uint16_t pulse_ms;            // 0xff10  on/off toggle pulse length
++    uint16_t time_before_dim_ms;  // 0xff11  hold time before ramp starts
++    uint16_t max_dim_time_ms;     // 0xff12  full 0..254 sweep duration
++    uint16_t flip_pulse_ms;       // 0xff13  tiny hold used to flip direction
++    uint8_t  min_level;           // 0xff14  lowest reachable level (>=1)
++    uint8_t  next_dir;            // 0xff15  next ramp direction (0=up,1=down)
++
++    hal_zigbee_attribute onoff_attr_infos[8];
++    hal_zigbee_attribute level_attr_infos[1];
++
++    // ---- runtime state (not exposed) ----
++    uint8_t        busy;          // a generated pulse/ramp sequence is running
++    p2d_seq_step_t steps[P2D_MAX_SEQ_STEPS];
++    uint8_t        step_count;
++    uint8_t        step_idx;
++    hal_task_t     seq_task;
++    uint8_t        pending_on_off;
++    uint8_t        pending_level;
++    uint8_t        pending_next_dir;
++
++    uint8_t        hold_active;   // relay is being held (local button / MOVE)
++    uint32_t       hold_started_at;
++} zigbee_p2d_cluster;
++
++void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
++                                 hal_zigbee_endpoint *endpoint);
++
++// Called by the global attribute-write dispatcher when a config attribute is
++// written over Zigbee.
++void p2d_cluster_callback_attr_write_trampoline(uint8_t endpoint,
++                                                uint16_t attribute_id);
++
++// True if the given endpoint hosts a push2dim light (used by the global
++// attribute dispatcher to disambiguate the shared On/Off cluster).
++uint8_t p2d_is_p2d_endpoint(uint8_t endpoint);
++
++#endif
