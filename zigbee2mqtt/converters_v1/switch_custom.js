@@ -3,6 +3,7 @@ const {
     enumLookup,
     deviceEndpoints,
     onOff,
+    light,
     text,
     binary,
     windowCovering,
@@ -354,6 +355,49 @@ const romasku = {
             cluster: "closuresWindowCovering",
             attribute: "motorReversal",
             description: "Reverse motor direction (swap OPEN/CLOSE relays)",
+            entityCategory: "config",
+        }),
+    p2dPulseMs: (endpointNames) =>
+        numeric({
+            name: "pulse_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff10, type: 0x21 }, // uint16
+            description: "Length of the on/off toggle pulse sent to the driver",
+            valueMin: 20, valueMax: 1000, unit: "ms", entityCategory: "config",
+        }),
+    p2dTimeBeforeDimMs: (endpointNames) =>
+        numeric({
+            name: "time_before_dim_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff11, type: 0x21 }, // uint16
+            description: "How long the relay stays closed before the driver starts ramping",
+            valueMin: 200, valueMax: 3000, unit: "ms", entityCategory: "config",
+        }),
+    p2dMaxDimTimeMs: (endpointNames) =>
+        numeric({
+            name: "max_dim_time_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff12, type: 0x21 }, // uint16
+            description: "Time for a full 0..100% brightness sweep of the driver",
+            valueMin: 500, valueMax: 10000, unit: "ms", entityCategory: "config",
+        }),
+    p2dFlipPulseMs: (endpointNames) =>
+        numeric({
+            name: "flip_pulse_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff13, type: 0x21 }, // uint16
+            description: "Short throwaway hold used to flip the ramp direction",
+            valueMin: 20, valueMax: 500, unit: "ms", entityCategory: "config",
+        }),
+    p2dMinLevel: (endpointNames) =>
+        numeric({
+            name: "min_level", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff14, type: 0x20 }, // uint8
+            description: "Lowest reachable brightness level (1..254)",
+            valueMin: 1, valueMax: 254, entityCategory: "config",
+        }),
+    p2dNextDir: (endpointNames) =>
+        enumLookup({
+            name: "next_dim_direction", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff15, type: 0x30 }, // enum8
+            lookup: { up: 0, down: 1 },
+            description: "Direction the next hold will ramp (diagnostic / manual re-sync)",
             entityCategory: "config",
         }),
 };
@@ -4676,6 +4720,175 @@ const definitions = [
             ]);
             const endpoint2 = device.getEndpoint(2);
             await reporting.onOff(endpoint2, {
+                min: 0,
+                max: constants.repInterval.MAX,
+                change: 1,
+            });
+
+
+
+        },
+        ota: ota.zigbeeOTA,
+    },
+    {
+        zigbeeModel: [
+            "TS0002-N1J44RTH",
+        ],
+        model: "TS0002",
+        vendor: "Tuya-custom",
+        description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+        extend: [
+            deviceEndpoints({ endpoints: {"switch_left": 1, "switch_right": 2, "relay_left": 3, "relay_right": 4, } }),
+            romasku.deviceConfig("device_config", "switch_left"),
+            romasku.multiPressResetCount("multi_press_reset_count", "switch_left"),
+            romasku.networkIndicator("network_led", "switch_left"),
+            onOff({ endpointNames: ["relay_left", "relay_right"] }),
+            romasku.pressAction("switch_left_press_action", "switch_left"),
+            romasku.switchMode("switch_left_mode", "switch_left"),
+            romasku.switchAction("switch_left_action_mode", "switch_left"),
+            romasku.relayMode("switch_left_relay_mode", "switch_left"),
+            romasku.relayIndex("switch_left_relay_index", "switch_left", 2),
+            romasku.bindedMode("switch_left_binded_mode", "switch_left"),
+            romasku.longPressDuration("switch_left_long_press_duration", "switch_left"),
+            romasku.levelMoveRate("switch_left_level_move_rate", "switch_left"),
+            romasku.pressAction("switch_right_press_action", "switch_right"),
+            romasku.switchMode("switch_right_mode", "switch_right"),
+            romasku.switchAction("switch_right_action_mode", "switch_right"),
+            romasku.relayMode("switch_right_relay_mode", "switch_right"),
+            romasku.relayIndex("switch_right_relay_index", "switch_right", 2),
+            romasku.bindedMode("switch_right_binded_mode", "switch_right"),
+            romasku.longPressDuration("switch_right_long_press_duration", "switch_right"),
+            romasku.levelMoveRate("switch_right_level_move_rate", "switch_right"),
+        ],
+        meta: { multiEndpoint: true },
+        configure: async (device, coordinatorEndpoint, logger) => {
+            const endpoint1 = device.getEndpoint(1);
+            await reporting.bind(endpoint1, coordinatorEndpoint, ["genMultistateInput"]);
+            // switch action:
+            await endpoint1.configureReporting("genMultistateInput", [
+                {
+                    attribute: {ID: 0x0055 /* presentValue */, type: 0x21}, // uint16
+                    minimumReportInterval: 0,
+                    maximumReportInterval: constants.repInterval.MAX,
+                    reportableChange: 1,
+                },
+            ]);
+            const endpoint2 = device.getEndpoint(2);
+            await reporting.bind(endpoint2, coordinatorEndpoint, ["genMultistateInput"]);
+            // switch action:
+            await endpoint2.configureReporting("genMultistateInput", [
+                {
+                    attribute: {ID: 0x0055 /* presentValue */, type: 0x21}, // uint16
+                    minimumReportInterval: 0,
+                    maximumReportInterval: constants.repInterval.MAX,
+                    reportableChange: 1,
+                },
+            ]);
+            const endpoint3 = device.getEndpoint(3);
+            await reporting.onOff(endpoint3, {
+                min: 0,
+                max: constants.repInterval.MAX,
+                change: 1,
+            });
+            const endpoint4 = device.getEndpoint(4);
+            await reporting.onOff(endpoint4, {
+                min: 0,
+                max: constants.repInterval.MAX,
+                change: 1,
+            });
+
+
+
+        },
+        ota: ota.zigbeeOTA,
+    },
+    {
+        zigbeeModel: [
+            "TS0003-UWHJGNGJ",
+        ],
+        model: "TS0003",
+        vendor: "Tuya-custom",
+        description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+        extend: [
+            deviceEndpoints({ endpoints: {"switch_left": 1, "switch_middle": 2, "switch_right": 3, "relay_left": 4, "relay_middle": 5, "relay_right": 6, } }),
+            romasku.deviceConfig("device_config", "switch_left"),
+            romasku.multiPressResetCount("multi_press_reset_count", "switch_left"),
+            romasku.networkIndicator("network_led", "switch_left"),
+            onOff({ endpointNames: ["relay_left", "relay_middle", "relay_right"] }),
+            romasku.pressAction("switch_left_press_action", "switch_left"),
+            romasku.switchMode("switch_left_mode", "switch_left"),
+            romasku.switchAction("switch_left_action_mode", "switch_left"),
+            romasku.relayMode("switch_left_relay_mode", "switch_left"),
+            romasku.relayIndex("switch_left_relay_index", "switch_left", 3),
+            romasku.bindedMode("switch_left_binded_mode", "switch_left"),
+            romasku.longPressDuration("switch_left_long_press_duration", "switch_left"),
+            romasku.levelMoveRate("switch_left_level_move_rate", "switch_left"),
+            romasku.pressAction("switch_middle_press_action", "switch_middle"),
+            romasku.switchMode("switch_middle_mode", "switch_middle"),
+            romasku.switchAction("switch_middle_action_mode", "switch_middle"),
+            romasku.relayMode("switch_middle_relay_mode", "switch_middle"),
+            romasku.relayIndex("switch_middle_relay_index", "switch_middle", 3),
+            romasku.bindedMode("switch_middle_binded_mode", "switch_middle"),
+            romasku.longPressDuration("switch_middle_long_press_duration", "switch_middle"),
+            romasku.levelMoveRate("switch_middle_level_move_rate", "switch_middle"),
+            romasku.pressAction("switch_right_press_action", "switch_right"),
+            romasku.switchMode("switch_right_mode", "switch_right"),
+            romasku.switchAction("switch_right_action_mode", "switch_right"),
+            romasku.relayMode("switch_right_relay_mode", "switch_right"),
+            romasku.relayIndex("switch_right_relay_index", "switch_right", 3),
+            romasku.bindedMode("switch_right_binded_mode", "switch_right"),
+            romasku.longPressDuration("switch_right_long_press_duration", "switch_right"),
+            romasku.levelMoveRate("switch_right_level_move_rate", "switch_right"),
+        ],
+        meta: { multiEndpoint: true },
+        configure: async (device, coordinatorEndpoint, logger) => {
+            const endpoint1 = device.getEndpoint(1);
+            await reporting.bind(endpoint1, coordinatorEndpoint, ["genMultistateInput"]);
+            // switch action:
+            await endpoint1.configureReporting("genMultistateInput", [
+                {
+                    attribute: {ID: 0x0055 /* presentValue */, type: 0x21}, // uint16
+                    minimumReportInterval: 0,
+                    maximumReportInterval: constants.repInterval.MAX,
+                    reportableChange: 1,
+                },
+            ]);
+            const endpoint2 = device.getEndpoint(2);
+            await reporting.bind(endpoint2, coordinatorEndpoint, ["genMultistateInput"]);
+            // switch action:
+            await endpoint2.configureReporting("genMultistateInput", [
+                {
+                    attribute: {ID: 0x0055 /* presentValue */, type: 0x21}, // uint16
+                    minimumReportInterval: 0,
+                    maximumReportInterval: constants.repInterval.MAX,
+                    reportableChange: 1,
+                },
+            ]);
+            const endpoint3 = device.getEndpoint(3);
+            await reporting.bind(endpoint3, coordinatorEndpoint, ["genMultistateInput"]);
+            // switch action:
+            await endpoint3.configureReporting("genMultistateInput", [
+                {
+                    attribute: {ID: 0x0055 /* presentValue */, type: 0x21}, // uint16
+                    minimumReportInterval: 0,
+                    maximumReportInterval: constants.repInterval.MAX,
+                    reportableChange: 1,
+                },
+            ]);
+            const endpoint4 = device.getEndpoint(4);
+            await reporting.onOff(endpoint4, {
+                min: 0,
+                max: constants.repInterval.MAX,
+                change: 1,
+            });
+            const endpoint5 = device.getEndpoint(5);
+            await reporting.onOff(endpoint5, {
+                min: 0,
+                max: constants.repInterval.MAX,
+                change: 1,
+            });
+            const endpoint6 = device.getEndpoint(6);
+            await reporting.onOff(endpoint6, {
                 min: 0,
                 max: constants.repInterval.MAX,
                 change: 1,
@@ -15696,6 +15909,90 @@ const definitions = [
                     reportableChange: 1,
                 },
             ]);
+
+
+        },
+        ota: ota.zigbeeOTA,
+    },
+    {
+        zigbeeModel: [
+            "TS0001-P2D",
+        ],
+        model: "ZWSM16-1-P2D",
+        vendor: "Tuya-custom",
+        description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+        extend: [
+            deviceEndpoints({ endpoints: {"light": 1, } }),
+            romasku.deviceConfig("device_config", "light"),
+            romasku.multiPressResetCount("multi_press_reset_count", "light"),
+            romasku.networkIndicator("network_led", "light"),
+            light({ endpointNames: ["light"], configureReporting: true }),
+            romasku.p2dPulseMs(["light"]),
+            romasku.p2dTimeBeforeDimMs(["light"]),
+            romasku.p2dMaxDimTimeMs(["light"]),
+            romasku.p2dFlipPulseMs(["light"]),
+            romasku.p2dMinLevel(["light"]),
+            romasku.p2dNextDir(["light"]),
+        ],
+        meta: { multiEndpoint: true },
+        configure: async (device, coordinatorEndpoint, logger) => {
+
+
+
+        },
+        ota: ota.zigbeeOTA,
+    },
+    {
+        zigbeeModel: [
+            "TS0002-P2D",
+        ],
+        model: "ZWSM16-2-P2D",
+        vendor: "Tuya-custom",
+        description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+        extend: [
+            deviceEndpoints({ endpoints: {"light_left": 1, "light_right": 2, } }),
+            romasku.deviceConfig("device_config", "light_left"),
+            romasku.multiPressResetCount("multi_press_reset_count", "light_left"),
+            romasku.networkIndicator("network_led", "light_left"),
+            light({ endpointNames: ["light_left", "light_right"], configureReporting: true }),
+            romasku.p2dPulseMs(["light_left", "light_right"]),
+            romasku.p2dTimeBeforeDimMs(["light_left", "light_right"]),
+            romasku.p2dMaxDimTimeMs(["light_left", "light_right"]),
+            romasku.p2dFlipPulseMs(["light_left", "light_right"]),
+            romasku.p2dMinLevel(["light_left", "light_right"]),
+            romasku.p2dNextDir(["light_left", "light_right"]),
+        ],
+        meta: { multiEndpoint: true },
+        configure: async (device, coordinatorEndpoint, logger) => {
+
+
+
+        },
+        ota: ota.zigbeeOTA,
+    },
+    {
+        zigbeeModel: [
+            "TS0004-P2D",
+        ],
+        model: "ZWSM16-4-P2D",
+        vendor: "Tuya-custom",
+        description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
+        extend: [
+            deviceEndpoints({ endpoints: {"light_1": 1, "light_2": 2, "light_3": 3, "light_4": 4, } }),
+            romasku.deviceConfig("device_config", "light_1"),
+            romasku.multiPressResetCount("multi_press_reset_count", "light_1"),
+            romasku.networkIndicator("network_led", "light_1"),
+            light({ endpointNames: ["light_1", "light_2", "light_3", "light_4"], configureReporting: true }),
+            romasku.p2dPulseMs(["light_1", "light_2", "light_3", "light_4"]),
+            romasku.p2dTimeBeforeDimMs(["light_1", "light_2", "light_3", "light_4"]),
+            romasku.p2dMaxDimTimeMs(["light_1", "light_2", "light_3", "light_4"]),
+            romasku.p2dFlipPulseMs(["light_1", "light_2", "light_3", "light_4"]),
+            romasku.p2dMinLevel(["light_1", "light_2", "light_3", "light_4"]),
+            romasku.p2dNextDir(["light_1", "light_2", "light_3", "light_4"]),
+        ],
+        meta: { multiEndpoint: true },
+        configure: async (device, coordinatorEndpoint, logger) => {
+
 
 
         },
