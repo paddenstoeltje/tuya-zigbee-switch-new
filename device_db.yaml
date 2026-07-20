@@ -6139,3 +6139,80 @@ SWITCH_ZEMISMART_TS0601_6GANG:
   info: Needs pinout. Secondary MCU. 6-gang!
   threads: https://github.com/romasku/tuya-zigbee-switch/issues/209
   store: https://www.zemismart.com/products/tb26-6
+MODULE_AVATTO_P2D_TS0001:
+  human_name: AVATTO ZWSM16-1 push2dim
+  category: module
+  power: mains
+  neutral: required
+  output: relay
+  device_type: router
+  stock_model_name: TS0001
+  stock_manufacturer_name: _TZ3000_4rbqgcuv
+  stock_converter_manufacturer: Tuya
+  stock_converter_model: TS0001_switch_module
+  override_z2m_device: ZWSM16-1-P2D
+  tuya_module: ZTU
+  mcu_family: Telink
+  mcu: TLSR8258
+  config_str: 4rbqgcuv;TS0001-P2D;BC2u;LD2i;PC0D3u;
+  alt_config_str: null
+  old_manufacturer_names: null
+  old_zb_models: null
+  stock_manufacturer_id: 4417
+  stock_image_type: 54179
+  firmware_image_type: 47120
+  build: yes
+  status: experimental
+  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
+
+MODULE_AVATTO_P2D_TS0002:
+  human_name: AVATTO ZWSM16-2 push2dim
+  category: module
+  power: mains
+  neutral: required
+  output: relay
+  device_type: router
+  stock_model_name: TS0002
+  stock_manufacturer_name: _TZ3000_mtnpt6ws
+  stock_converter_manufacturer: Tuya
+  stock_converter_model: TS0002_limited
+  override_z2m_device: ZWSM16-2-P2D
+  tuya_module: ZTU
+  mcu_family: Telink
+  mcu: TLSR8258
+  config_str: mtnpt6ws;TS0002-P2D;BC2u;LD2i;PC0D3u;PD4D7u;
+  alt_config_str: null
+  old_manufacturer_names: null
+  old_zb_models: null
+  stock_manufacturer_id: 4417
+  stock_image_type: 54179
+  firmware_image_type: 47121
+  build: yes
+  status: experimental
+  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.
+
+MODULE_AVATTO_P2D_TS0004:
+  human_name: AVATTO ZWSM16-4 push2dim
+  category: module
+  power: mains
+  neutral: required
+  output: relay
+  device_type: router
+  stock_model_name: TS0004
+  stock_manufacturer_name: _TZ3000_5ajpkyq6
+  stock_converter_manufacturer: Tuya
+  stock_converter_model: TS0004_switch_module_2
+  override_z2m_device: ZWSM16-4-P2D
+  tuya_module: ZTU
+  mcu_family: Telink
+  mcu: TLSR8258
+  config_str: 5ajpkyq6;TS0004-P2D;BC2u;LD2i;PC0D3u;PD4D7u;PC1B6u;PC4A0u;
+  alt_config_str: null
+  old_manufacturer_names: null
+  old_zb_models: null
+  stock_manufacturer_id: 4417
+  stock_image_type: 54179
+  firmware_image_type: 47122
+  build: yes
+  status: experimental
+  info: Push-2-Dim custom firmware. Exposes each gang as a dimmable light.

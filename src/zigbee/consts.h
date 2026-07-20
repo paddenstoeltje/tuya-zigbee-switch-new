@@ -64,6 +64,17 @@
 #define ZCL_ATTR_ONOFF_INDICATOR_MODE     0xff01
 #define ZCL_ATTR_ONOFF_INDICATOR_STATE    0xff02
 
+// Push-2-Dim light config (manufacturer-specific, carried on the OnOff cluster)
+#define ZCL_ATTR_P2D_PULSE_MS             0xff10
+#define ZCL_ATTR_P2D_TIME_BEFORE_DIM_MS   0xff11
+#define ZCL_ATTR_P2D_MAX_DIM_TIME_MS      0xff12
+#define ZCL_ATTR_P2D_FLIP_PULSE_MS        0xff13
+#define ZCL_ATTR_P2D_MIN_LEVEL            0xff14
+#define ZCL_ATTR_P2D_NEXT_DIR             0xff15
+
+// Level control cluster
+#define ZCL_ATTR_LEVEL_CURRENT_LEVEL      0x0000
+
 // OnOff configuration cluster
 
 #define ZCL_ATTR_ONOFF_CONFIGURATION_SWITCH_TYPE               0x0000

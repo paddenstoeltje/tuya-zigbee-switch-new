@@ -3,6 +3,7 @@ const {
     enumLookup,
     deviceEndpoints,
     onOff,
+    light,
     text,
     binary,
     windowCovering,
@@ -358,6 +359,49 @@ const romasku = {
             description: "Reverse motor direction (swap OPEN/CLOSE relays)",
             entityCategory: "config",
         }),
+    p2dPulseMs: (endpointNames) =>
+        numeric({
+            name: "pulse_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff10, type: 0x21 }, // uint16
+            description: "Length of the on/off toggle pulse sent to the driver",
+            valueMin: 20, valueMax: 1000, unit: "ms", entityCategory: "config",
+        }),
+    p2dTimeBeforeDimMs: (endpointNames) =>
+        numeric({
+            name: "time_before_dim_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff11, type: 0x21 }, // uint16
+            description: "How long the relay stays closed before the driver starts ramping",
+            valueMin: 200, valueMax: 3000, unit: "ms", entityCategory: "config",
+        }),
+    p2dMaxDimTimeMs: (endpointNames) =>
+        numeric({
+            name: "max_dim_time_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff12, type: 0x21 }, // uint16
+            description: "Time for a full 0..100% brightness sweep of the driver",
+            valueMin: 500, valueMax: 10000, unit: "ms", entityCategory: "config",
+        }),
+    p2dFlipPulseMs: (endpointNames) =>
+        numeric({
+            name: "flip_pulse_ms", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff13, type: 0x21 }, // uint16
+            description: "Short throwaway hold used to flip the ramp direction",
+            valueMin: 20, valueMax: 500, unit: "ms", entityCategory: "config",
+        }),
+    p2dMinLevel: (endpointNames) =>
+        numeric({
+            name: "min_level", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff14, type: 0x20 }, // uint8
+            description: "Lowest reachable brightness level (1..254)",
+            valueMin: 1, valueMax: 254, entityCategory: "config",
+        }),
+    p2dNextDir: (endpointNames) =>
+        enumLookup({
+            name: "next_dim_direction", endpointNames,
+            cluster: "genOnOff", attribute: { ID: 0xff15, type: 0x30 }, // enum8
+            lookup: { up: 0, down: 1 },
+            description: "Direction the next hold will ramp (diagnostic / manual re-sync)",
+            entityCategory: "config",
+        }),
 };
 
 const definitions = [
@@ -371,7 +415,7 @@ const definitions = [
         model: "{{device.model}}",
         vendor: "Tuya-custom",
         description: "Custom switch (https://github.com/romasku/tuya-zigbee-switch)",
-        {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else device.coverNames[0]) %}
+        {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverNames[0] if device.coverNames else device.p2dNames[0])) %}
         extend: [
             {% if device.has_battery_cluster %}
             romasku.batteryPercentage(),
@@ -414,8 +458,11 @@ const definitions = [
                 {%- for coverName in device.coverNames -%}
                     "{{coverName}}": {{loop.index + (device.switchNames | length) + (device.relayNames | length) + (device.coverSwitchNames | length)}},{{" "}}
                 {%- endfor -%}
+                {%- for p2dName in device.p2dNames -%}
+                    "{{p2dName}}": {{loop.index + (device.switchNames | length) + (device.relayNames | length) + (device.coverSwitchNames | length) + (device.coverNames | length)}},{{" "}}
+                {%- endfor -%}
             } }),
-            {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverSwitchNames[0] if device.coverSwitchNames else device.coverNames[0])) %}
+            {% set first_endpoint = device.switchNames[0] if device.switchNames else (device.relayNames[0] if device.relayNames else (device.coverSwitchNames[0] if device.coverSwitchNames else (device.coverNames[0] if device.coverNames else device.p2dNames[0]))) %}
             romasku.deviceConfig("device_config", "{{first_endpoint}}"),
             romasku.multiPressResetCount("multi_press_reset_count", "{{first_endpoint}}"),
             {% if device.has_dedicated_net_led %}
@@ -423,6 +470,15 @@ const definitions = [
             {% endif%}
             {% if device.relayNames %}
             onOff({ endpointNames: {{device.relayNames | tojson }} }),
+            {% endif %}
+            {% if device.p2dNames %}
+            light({ endpointNames: {{device.p2dNames | tojson }}, configureReporting: true }),
+            romasku.p2dPulseMs({{device.p2dNames | tojson }}),
+            romasku.p2dTimeBeforeDimMs({{device.p2dNames | tojson }}),
+            romasku.p2dMaxDimTimeMs({{device.p2dNames | tojson }}),
+            romasku.p2dFlipPulseMs({{device.p2dNames | tojson }}),
+            romasku.p2dMinLevel({{device.p2dNames | tojson }}),
+            romasku.p2dNextDir({{device.p2dNames | tojson }}),
             {% endif %}
             {% for switchName in device.switchNames %}
             romasku.pressAction("{{switchName}}_press_action", "{{switchName}}"),

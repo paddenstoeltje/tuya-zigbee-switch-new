@@ -28,4 +28,9 @@
 #define NV_ITEM_MULTI_PRESS_RESET_COUNT    33
 #define NV_ITEM_POLL_CONTROL_CONFIG        34
 
+// Push-2-Dim light clusters. p2d_idx is a zero-based index (first light == 0).
+#define MAX_P2D                            5
+#define NV_ITEM_P2D_CLUSTER_DATA(p2d_idx) \
+        (35 + (p2d_idx))
+
 #endif /* DEVICE_CONFIG_NVM_ITEMS_H_ */

@@ -43,10 +43,14 @@ if __name__ == "__main__":
         cover_switch_cnt = 0
         cover_cnt = 0
         indicators_cnt = 0
+        p2d_cnt = 0
         has_dedicated_net_led = False
         has_battery_cluster = False
         for peripheral in peripherals:
             if peripheral == "SLP" or peripheral == "M":
+                continue
+            if peripheral[0] == "P":
+                p2d_cnt += 1
                 continue
             if peripheral[0] == "R":
                 relay_cnt += 1
@@ -105,11 +109,21 @@ if __name__ == "__main__":
         else:
             cover_names = [f"cover_{index}" for index in range(cover_cnt)]
 
+        if p2d_cnt == 1:
+            p2d_names = ["light"]
+        elif p2d_cnt == 2:
+            p2d_names = ["light_left", "light_right"]
+        elif p2d_cnt == 3:
+            p2d_names = ["light_left", "light_middle", "light_right"]
+        else:
+            p2d_names = [f"light_{index + 1}" for index in range(p2d_cnt)]
+
         devices.append(
             {
                 "zb_models": [zb_model] + (device.get("old_zb_models") or []),
                 "model": device.get("override_z2m_device")
                 or device["stock_converter_model"],
+                "p2dNames": p2d_names,
                 "switchNames": switch_names,
                 "relayNames": relay_names,
                 "relayIndicatorNames": relay_names[:indicators_cnt],

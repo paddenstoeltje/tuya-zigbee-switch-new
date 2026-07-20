@@ -7,6 +7,7 @@
 #include "zigbee/cover_cluster.h"
 #include "zigbee/cover_switch_cluster.h"
 #include "zigbee/group_cluster.h"
+#include "zigbee/p2d_cluster.h"
 #include "zigbee/relay_cluster.h"
 #include "zigbee/poll_control_cluster.h"
 #include "zigbee/switch_cluster.h"
@@ -19,6 +20,7 @@
 #include "base_components/battery.h"
 #include "config_nv.h"
 #include "device_config/device_params_nv.h"
+#include "device_config/nvm_items.h"
 #include "device_config/reset.h"
 #include "hal/system.h"
 #include "hal/zigbee.h"
@@ -61,6 +63,9 @@ uint8_t cover_switch_clusters_cnt = 0;
 
 zigbee_cover_cluster cover_clusters[3];
 uint8_t cover_clusters_cnt = 0;
+
+zigbee_p2d_cluster p2d_clusters[MAX_P2D];
+uint8_t p2d_clusters_cnt = 0;
 
 hal_zigbee_cluster  clusters[32];
 hal_zigbee_endpoint endpoints[10];
@@ -230,6 +235,40 @@ void parse_config() {
 
             relays_cnt++;
             relay_clusters_cnt++;
+        } else if (entry[0] == 'P') {
+            // Push-2-Dim light: P<relay_pin>[<button_pin><pull>]
+            //   e.g. PC0        -> relay on C0, no local button
+            //        PC0D3u     -> relay on C0, local wall button on D3 pull-up
+            hal_gpio_pin_t relay_pin = hal_gpio_parse_pin(entry + 1);
+            hal_gpio_init(relay_pin, 0, HAL_GPIO_PULL_NONE);
+            relays[relays_cnt].pin         = relay_pin;
+            relays[relays_cnt].on_high     = 1;
+            relays[relays_cnt].is_latching = 0;
+            relay_t *light_relay = &relays[relays_cnt++];
+
+            button_t *light_button = NULL;
+            if (entry[3] != '\0') {
+                hal_gpio_pin_t  btn_pin = hal_gpio_parse_pin(entry + 3);
+                hal_gpio_pull_t pull    = hal_gpio_parse_pull(entry + 5);
+                hal_gpio_init(btn_pin, 1, pull);
+
+                buttons[buttons_cnt].pin = btn_pin;
+                // Long-press is not used by push2dim (dimming is derived from
+                // the hold duration), so keep it out of the way.
+                buttons[buttons_cnt].long_press_duration_ms  = 60000;
+                buttons[buttons_cnt].multi_press_duration_ms = 800;
+                buttons[buttons_cnt].debounce_delay_ms       = debounce_ms;
+                buttons[buttons_cnt].on_multi_press          = on_multi_press_reset;
+                if (entry[5] == 'd') {
+                    buttons[buttons_cnt].pressed_when_high = 1;
+                }
+                light_button = &buttons[buttons_cnt++];
+            }
+
+            p2d_clusters[p2d_clusters_cnt].p2d_idx = p2d_clusters_cnt;
+            p2d_clusters[p2d_clusters_cnt].relay   = light_relay;
+            p2d_clusters[p2d_clusters_cnt].button  = light_button;
+            p2d_clusters_cnt++;
         } else if (entry[0] == 'X') {
             hal_gpio_pin_t  open_pin  = hal_gpio_parse_pin(entry + 1);
             hal_gpio_pin_t  close_pin = hal_gpio_parse_pin(entry + 3);
@@ -299,7 +338,8 @@ void parse_config() {
            cover_clusters_cnt);
 
     uint8_t total_endpoints = switch_clusters_cnt + relay_clusters_cnt +
-                              cover_switch_clusters_cnt + cover_clusters_cnt;
+                              cover_switch_clusters_cnt + cover_clusters_cnt +
+                              p2d_clusters_cnt;
 
     hal_zigbee_cluster *cluster_ptr = clusters;
 
@@ -382,6 +422,20 @@ void parse_config() {
         }
         cover_cluster_add_to_endpoint(&cover_clusters[index],
                                       &endpoints[cover_base + index]);
+    }
+
+    int p2d_base = switch_clusters_cnt + relay_clusters_cnt +
+                   cover_switch_clusters_cnt + cover_clusters_cnt;
+    for (int index = 0; index < p2d_clusters_cnt; index++) {
+        if (p2d_base + index != 0) {
+            cluster_ptr += endpoints[p2d_base + index - 1].cluster_count;
+            endpoints[p2d_base + index].clusters = cluster_ptr;
+        }
+        p2d_cluster_add_to_endpoint(&p2d_clusters[index],
+                                    &endpoints[p2d_base + index]);
+        // Group cluster is stateless, safe to add to multiple endpoints
+        group_cluster_add_to_endpoint(&group_cluster,
+                                      &endpoints[p2d_base + index]);
     }
 
     hal_zigbee_init(endpoints, total_endpoints);
