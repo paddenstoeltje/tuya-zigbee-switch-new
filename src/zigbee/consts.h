@@ -71,6 +71,7 @@
 #define ZCL_ATTR_P2D_FLIP_PULSE_MS        0xff13
 #define ZCL_ATTR_P2D_MIN_LEVEL            0xff14
 #define ZCL_ATTR_P2D_NEXT_DIR             0xff15
+#define ZCL_ATTR_P2D_MAX_HOLD_MS          0xff16
 
 // Level control cluster
 #define ZCL_ATTR_LEVEL_CURRENT_LEVEL      0x0000
