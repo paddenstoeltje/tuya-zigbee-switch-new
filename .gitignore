@@ -5,6 +5,7 @@ toolchain
 .vscode
 .venv
 stub_nvm_data
+_files_from_claude
 
 telink_tools
 silabs_tools

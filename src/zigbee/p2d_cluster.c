@@ -21,6 +21,8 @@ static hal_zigbee_cmd_result_t
 p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_id,
                         void *cmd_payload, uint16_t cmd_payload_len);
 
+static void p2d_hold_stop(zigbee_p2d_cluster *cluster);
+static void p2d_set_onoff(zigbee_p2d_cluster *cluster, uint8_t target_on);
 static void p2d_on_button_press(zigbee_p2d_cluster *cluster);
 static void p2d_on_button_release(zigbee_p2d_cluster *cluster);
 
@@ -50,8 +52,21 @@ static uint32_t ramp_ms_for_delta(zigbee_p2d_cluster *c, uint8_t delta_level) {
 }
 
 // level change produced by holding the ramp for `ramp_ms` milliseconds.
+// Saturates at 254: a hold longer than a full sweep just parks the driver at
+// the end of travel, it does not wrap around.
 static uint8_t level_delta_for_ramp(zigbee_p2d_cluster *c, uint32_t ramp_ms) {
-    return (uint8_t)(ramp_ms * 254 / c->max_dim_time_ms);
+    uint32_t delta = ramp_ms * 254 / c->max_dim_time_ms;
+    if (delta > 254) {
+        delta = 254;
+    }
+    return (uint8_t)delta;
+}
+
+// Longest the relay may stay closed for a single hold. Never shorter than a
+// full sweep, so legitimate dimming is never cut short.
+static uint32_t p2d_hold_limit_ms(zigbee_p2d_cluster *c) {
+    uint32_t full_sweep = (uint32_t)c->time_before_dim_ms + c->max_dim_time_ms + 500;
+    return c->max_hold_ms > full_sweep ? c->max_hold_ms : full_sweep;
 }
 
 static uint8_t opposite_dir(uint8_t dir) {
@@ -123,7 +138,12 @@ static void p2d_cancel_sequence(zigbee_p2d_cluster *cluster) {
 // in the requested state) are suppressed so we don't accidentally toggle the
 // driver the wrong way.
 static void p2d_set_onoff(zigbee_p2d_cluster *cluster, uint8_t target_on) {
-    if (cluster->busy || cluster->hold_active) {
+    // An on/off command always wins over an in-progress hold: treat it as an
+    // implicit STOP so a lost STOP can never lock the light out of control.
+    if (cluster->hold_active) {
+        p2d_hold_stop(cluster);
+    }
+    if (cluster->busy) {
         return;
     }
     if (target_on == cluster->on_off) {
@@ -139,7 +159,10 @@ static void p2d_set_onoff(zigbee_p2d_cluster *cluster, uint8_t target_on) {
 // Level Control: move to an absolute target level (optionally turning on).
 static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
                               uint8_t with_on_off) {
-    if (cluster->busy || cluster->hold_active) {
+    if (cluster->hold_active) {
+        p2d_hold_stop(cluster);   // implicit STOP, see p2d_set_onoff
+    }
+    if (cluster->busy) {
         return;
     }
 
@@ -233,21 +256,47 @@ static void p2d_step_level(zigbee_p2d_cluster *cluster, uint8_t step_mode,
 //   - longer hold              -> the driver ramped; apply the delta
 // ---------------------------------------------------------------------------
 
+// Safety net: if the STOP command never arrives (lost packet, remote went
+// away, missed button release), release the relay anyway. Without this the
+// relay would stay closed indefinitely and only a power cycle would clear it.
+static void p2d_hold_watchdog(void *arg) {
+    zigbee_p2d_cluster *cluster = (zigbee_p2d_cluster *)arg;
+    if (!cluster->hold_active) {
+        return;
+    }
+    printf("p2d: hold watchdog fired, releasing relay\r\n");
+    p2d_hold_stop(cluster);
+}
+
 static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
+    if (cluster->hold_active) {
+        // Repeated MOVE without a STOP in between: the driver has been ramping
+        // since the first one, so keep the original timestamp and watchdog.
+        return;
+    }
     p2d_cancel_sequence(cluster);
     cluster->hold_active     = 1;
     cluster->hold_started_at = hal_millis();
     relay_on(cluster->relay);
+
+    cluster->hold_task.handler = p2d_hold_watchdog;
+    cluster->hold_task.arg     = cluster;
+    hal_tasks_schedule(&cluster->hold_task, p2d_hold_limit_ms(cluster));
 }
 
 static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
     if (!cluster->hold_active) {
         return;
     }
+    hal_tasks_unschedule(&cluster->hold_task);
     relay_off(cluster->relay);
     cluster->hold_active = 0;
 
     uint32_t held = hal_millis() - cluster->hold_started_at;
+    uint32_t limit = p2d_hold_limit_ms(cluster);
+    if (held > limit) {
+        held = limit;   // watchdog release: the driver stopped at end of travel
+    }
 
     if (held <= cluster->time_before_dim_ms) {
         // Short press -> toggle.
@@ -378,6 +427,7 @@ typedef struct {
     uint16_t max_dim_time_ms;
     uint16_t flip_pulse_ms;
     uint8_t  min_level;
+    uint16_t max_hold_ms;
 } p2d_nv_config_t;
 
 static p2d_nv_config_t p2d_nv_buffer;
@@ -392,6 +442,7 @@ static void p2d_store_nv(zigbee_p2d_cluster *cluster) {
     p2d_nv_buffer.max_dim_time_ms    = cluster->max_dim_time_ms;
     p2d_nv_buffer.flip_pulse_ms      = cluster->flip_pulse_ms;
     p2d_nv_buffer.min_level          = cluster->min_level;
+    p2d_nv_buffer.max_hold_ms        = cluster->max_hold_ms;
     hal_nvm_write(NV_ITEM_P2D_CLUSTER_DATA(cluster->p2d_idx),
                   sizeof(p2d_nv_config_t), (uint8_t *)&p2d_nv_buffer);
 }
@@ -412,6 +463,10 @@ static void p2d_load_nv(zigbee_p2d_cluster *cluster) {
     cluster->max_dim_time_ms    = p2d_nv_buffer.max_dim_time_ms;
     cluster->flip_pulse_ms      = p2d_nv_buffer.flip_pulse_ms;
     cluster->min_level          = p2d_nv_buffer.min_level;
+    cluster->max_hold_ms        = p2d_nv_buffer.max_hold_ms;
+    if (cluster->max_hold_ms == 0) {
+        cluster->max_hold_ms = 7000;
+    }
     if (cluster->current_level < cluster->min_level) {
         cluster->current_level = cluster->min_level;
     }
@@ -432,13 +487,74 @@ void p2d_cluster_callback_attr_write_trampoline(uint8_t endpoint,
     if (cluster == NULL) {
         return;
     }
+    // Clamp to sane floors. The Z2M UI enforces its own limits, but a raw ZCL
+    // write can bypass them, and pulse_ms=0 or time_before_dim_ms=0 would make
+    // the light unusable.
     if (cluster->min_level < 1) {
         cluster->min_level = 1;
     }
-    if (cluster->max_dim_time_ms == 0) {
-        cluster->max_dim_time_ms = 1;    // avoid divide-by-zero
+    if (cluster->pulse_ms < 20) {
+        cluster->pulse_ms = 20;
+    }
+    if (cluster->time_before_dim_ms < 100) {
+        cluster->time_before_dim_ms = 100;
+    }
+    if (cluster->max_dim_time_ms < 500) {
+        cluster->max_dim_time_ms = 500;
+    }
+    if (cluster->flip_pulse_ms < 20) {
+        cluster->flip_pulse_ms = 20;
+    }
+    if (cluster->max_hold_ms < 1000) {
+        cluster->max_hold_ms = 1000;
     }
     p2d_store_nv(cluster);
+}
+
+// ---------------------------------------------------------------------------
+// startup behaviour
+//
+// The push2dim driver keeps its own on/off state across a power cut and
+// restores it when mains returns - the relay is only a momentary push input,
+// so unlike a plain relay we cannot simply "not close" it to stay off. To
+// honour a startup_mode of OFF/ON we have to actively send a toggle pulse once
+// the driver has booted.
+// ---------------------------------------------------------------------------
+
+// Give the LED driver time to power up before pushing its input, otherwise the
+// pulse is sent while it is still booting and gets ignored.
+#define P2D_STARTUP_DELAY_MS 2500
+
+static void p2d_apply_startup(void *arg) {
+    zigbee_p2d_cluster *cluster = (zigbee_p2d_cluster *)arg;
+
+    // If the user is already interacting (wall button held, or a command is
+    // being executed), their action reflects fresher intent than the stored
+    // startup mode - skip rather than interrupt the gesture.
+    if (cluster->hold_active || cluster->busy) {
+        return;
+    }
+
+    switch (cluster->startup_mode) {
+    case ZCL_START_UP_ONOFF_SET_ONOFF_TO_OFF:
+        // Driver came back in its previous state; pulse it off if needed.
+        p2d_set_onoff(cluster, 0);
+        break;
+
+    case ZCL_START_UP_ONOFF_SET_ONOFF_TO_ON:
+        p2d_set_onoff(cluster, 1);
+        break;
+
+    case ZCL_START_UP_ONOFF_SET_ONOFF_TOGGLE:
+        p2d_set_onoff(cluster, !cluster->on_off);
+        break;
+
+    case ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS:
+    default:
+        // Nothing to do: the driver already restored the previous state, and
+        // our tracked state was restored from NV to match.
+        break;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -478,6 +594,9 @@ void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
     if (cluster->min_level == 0) {
         cluster->min_level = 1;
     }
+    if (cluster->max_hold_ms == 0) {
+        cluster->max_hold_ms = 7000;
+    }
 
     p2d_load_nv(cluster);
 
@@ -485,6 +604,15 @@ void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
     cluster->hold_active = 0;
     hal_tasks_init(&cluster->seq_task);
     cluster->seq_task.arg = cluster;
+    hal_tasks_init(&cluster->hold_task);
+    cluster->hold_task.arg = cluster;
+    hal_tasks_init(&cluster->startup_task);
+    cluster->startup_task.arg = cluster;
+
+    if (cluster->startup_mode != ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS) {
+        cluster->startup_task.handler = p2d_apply_startup;
+        hal_tasks_schedule(&cluster->startup_task, P2D_STARTUP_DELAY_MS);
+    }
 
     // The relay is driven directly by this module; no relay-cluster callback.
     cluster->relay->on_change      = NULL;
@@ -520,9 +648,11 @@ void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
                          ZCL_DATA_TYPE_UINT8, ATTR_WRITABLE, cluster->min_level);
     SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 7, ZCL_ATTR_P2D_NEXT_DIR,
                          ZCL_DATA_TYPE_ENUM8, ATTR_WRITABLE, cluster->next_dir);
+    SETUP_ATTR_FOR_TABLE(cluster->onoff_attr_infos, 8, ZCL_ATTR_P2D_MAX_HOLD_MS,
+                         ZCL_DATA_TYPE_UINT16, ATTR_WRITABLE, cluster->max_hold_ms);
 
     endpoint->clusters[endpoint->cluster_count].cluster_id      = ZCL_CLUSTER_ON_OFF;
-    endpoint->clusters[endpoint->cluster_count].attribute_count = 8;
+    endpoint->clusters[endpoint->cluster_count].attribute_count = 9;
     endpoint->clusters[endpoint->cluster_count].attributes      =
         cluster->onoff_attr_infos;
     endpoint->clusters[endpoint->cluster_count].is_server    = 1;

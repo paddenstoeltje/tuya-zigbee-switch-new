@@ -50,8 +50,9 @@ typedef struct {
     uint16_t flip_pulse_ms;       // 0xff13  tiny hold used to flip direction
     uint8_t  min_level;           // 0xff14  lowest reachable level (>=1)
     uint8_t  next_dir;            // 0xff15  next ramp direction (0=up,1=down)
+    uint16_t max_hold_ms;         // 0xff16  max continuous relay closure
 
-    hal_zigbee_attribute onoff_attr_infos[8];
+    hal_zigbee_attribute onoff_attr_infos[9];
     hal_zigbee_attribute level_attr_infos[1];
 
     // ---- runtime state (not exposed) ----
@@ -66,6 +67,8 @@ typedef struct {
 
     uint8_t        hold_active;   // relay is being held (local button / MOVE)
     uint32_t       hold_started_at;
+    hal_task_t     hold_task;     // watchdog that force-releases a stuck hold
+    hal_task_t     startup_task;  // applies startup_mode shortly after boot
 } zigbee_p2d_cluster;
 
 void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
