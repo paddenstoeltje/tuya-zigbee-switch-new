@@ -275,8 +275,9 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
         return;
     }
     p2d_cancel_sequence(cluster);
-    cluster->hold_active     = 1;
-    cluster->hold_started_at = hal_millis();
+    cluster->hold_active      = 1;
+    cluster->hold_started_off = !cluster->on_off;
+    cluster->hold_started_at  = hal_millis();
     relay_on(cluster->relay);
 
     cluster->hold_task.handler = p2d_hold_watchdog;
@@ -306,7 +307,10 @@ static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
         uint8_t  delta = level_delta_for_ramp(cluster, ramp);
         uint8_t  used_dir;
 
-        if (!cluster->on_off) {
+        // Use the state the hold started in, not the current one: a command
+        // arriving mid-hold (e.g. an On sent by the remote just before its
+        // Move) must not change how this gesture is interpreted.
+        if (cluster->hold_started_off) {
             // From off, the driver switches on and ramps up from the minimum.
             cluster->on_off        = 1;
             cluster->current_level = clamp_level(cluster, cluster->min_level + delta);
@@ -396,7 +400,20 @@ p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_i
 
     case ZCL_CMD_LEVEL_STOP:
     case ZCL_CMD_LEVEL_STOP_WITH_ON_OFF:
-        p2d_hold_stop(cluster);
+        // A STOP is authoritative: it must open the relay no matter what is
+        // currently driving it. A bound remote only ever sends MOVE + STOP, and
+        // if the STOP finds nothing to stop the driver keeps ramping until the
+        // hold watchdog fires.
+        if (cluster->hold_active) {
+            p2d_hold_stop(cluster);
+        } else if (cluster->busy) {
+            // A generated pulse/ramp sequence is running: cut it here instead
+            // of letting it hold the relay closed to the end.
+            printf("p2d: STOP cancels a running sequence\r\n");
+            p2d_cancel_sequence(cluster);
+            relay_off(cluster->relay);
+            p2d_report_state(cluster);
+        }
         break;
 
     default:
