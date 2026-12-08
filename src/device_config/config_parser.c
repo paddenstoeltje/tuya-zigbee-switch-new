@@ -65,7 +65,7 @@ zigbee_cover_cluster cover_clusters[3];
 uint8_t cover_clusters_cnt = 0;
 
 zigbee_p2d_cluster p2d_clusters[MAX_P2D];
-uint8_t p2d_clusters_cnt = 0;
+uint8_t            p2d_clusters_cnt = 0;
 
 hal_zigbee_cluster  clusters[32];
 hal_zigbee_endpoint endpoints[10];
