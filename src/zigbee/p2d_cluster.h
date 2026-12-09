@@ -60,14 +60,12 @@ typedef struct {
     p2d_seq_step_t       steps[P2D_MAX_SEQ_STEPS];
     uint8_t              step_count;
     uint8_t              step_idx;
-    uint32_t             seq_step_started_at;
     hal_task_t           seq_task;
     uint8_t              pending_on_off;
     uint8_t              pending_level;
     uint8_t              pending_next_dir;
 
     uint8_t              hold_active;      // relay is being held (local button / MOVE)
-    uint8_t              hold_started_off; // driver was off when this hold began
     uint32_t             hold_started_at;
     hal_task_t           hold_task;        // watchdog that force-releases a stuck hold
     hal_task_t           startup_task;     // applies startup_mode shortly after boot
