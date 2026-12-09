@@ -66,6 +66,8 @@ typedef struct {
     uint8_t              pending_next_dir;
 
     uint8_t              hold_active;      // relay is being held (local button / MOVE)
+    uint8_t              seq_pressing;     // a sequence step currently holds the relay
+    uint8_t              press_started_off; // tracked state when the press began
     uint32_t             hold_started_at;
     hal_task_t           hold_task;        // watchdog that force-releases a stuck hold
     hal_task_t           startup_task;     // applies startup_mode shortly after boot

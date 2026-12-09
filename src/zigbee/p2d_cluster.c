@@ -82,6 +82,34 @@ static uint8_t opposite_dir(uint8_t dir) {
 // local button press cancels a running sequence and takes over the relay.
 // ---------------------------------------------------------------------------
 
+// Single interpreter for a finished relay press, shared by holds and sequence
+// steps. `started_off` is the tracked state when the press began, so the result
+// never depends on what happened in between.
+static void p2d_apply_press(zigbee_p2d_cluster *cluster, uint32_t held,
+                            uint8_t started_off) {
+    if (held <= cluster->time_before_dim_ms) {
+        cluster->on_off = started_off;   // short press -> toggle
+        return;
+    }
+    uint32_t ramp  = held - cluster->time_before_dim_ms;
+    uint8_t  delta = level_delta_for_ramp(cluster, ramp);
+    uint8_t  used_dir;
+
+    if (started_off) {
+        // From off, the driver switches on and ramps up from the minimum.
+        cluster->on_off        = 1;
+        cluster->current_level = clamp_level(cluster, cluster->min_level + delta);
+        used_dir               = ZCL_LEVEL_MOVE_UP;
+    } else {
+        used_dir = cluster->next_dir;
+        int32_t nl = used_dir == ZCL_LEVEL_MOVE_UP
+                       ? (int32_t)cluster->current_level + delta
+                       : (int32_t)cluster->current_level - delta;
+        cluster->current_level = clamp_level(cluster, nl);
+    }
+    cluster->next_dir = opposite_dir(used_dir);
+}
+
 static void p2d_seq_finalize(zigbee_p2d_cluster *cluster) {
     relay_off(cluster->relay);
     cluster->on_off        = cluster->pending_on_off;
@@ -102,9 +130,19 @@ static void p2d_seq_run_step(void *arg) {
 
     p2d_seq_step_t *step = &cluster->steps[cluster->step_idx];
     if (step->level) {
+        if (!cluster->seq_pressing) {
+            cluster->seq_pressing     = 1;
+            cluster->press_started_off = !cluster->on_off;
+            cluster->hold_started_at  = hal_millis();
+        }
         relay_on(cluster->relay);
     } else {
         relay_off(cluster->relay);
+        if (cluster->seq_pressing) {
+            cluster->seq_pressing = 0;
+            p2d_apply_press(cluster, hal_millis() - cluster->hold_started_at,
+                            cluster->press_started_off);
+        }
     }
     cluster->step_idx++;
 
@@ -119,15 +157,27 @@ static void p2d_seq_start(zigbee_p2d_cluster *cluster, uint8_t on_off,
     cluster->pending_level   = level;
     cluster->pending_next_dir = next_dir;
     cluster->step_idx        = 0;
+    cluster->seq_pressing    = 0;
     cluster->busy            = 1;
     p2d_seq_run_step(cluster);
 }
 
 static void p2d_cancel_sequence(zigbee_p2d_cluster *cluster) {
-    if (cluster->busy) {
-        hal_tasks_unschedule(&cluster->seq_task);
-        cluster->busy = 0;
+    if (!cluster->busy) {
+        return;
     }
+    hal_tasks_unschedule(&cluster->seq_task);
+    cluster->busy = 0;
+    if (cluster->seq_pressing) {
+        // Aborted mid-press: release the relay and account for what the driver
+        // did so far, so the tracked state stays correct.
+        relay_off(cluster->relay);
+        cluster->seq_pressing = 0;
+        p2d_apply_press(cluster, hal_millis() - cluster->hold_started_at,
+                        cluster->press_started_off);
+    }
+    p2d_report_state(cluster);
+    p2d_store_nv(cluster);
 }
 
 // ---------------------------------------------------------------------------
@@ -275,8 +325,9 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
         return;
     }
     p2d_cancel_sequence(cluster);
-    cluster->hold_active     = 1;
-    cluster->hold_started_at = hal_millis();
+    cluster->hold_active       = 1;
+    cluster->press_started_off = !cluster->on_off;
+    cluster->hold_started_at   = hal_millis();
     relay_on(cluster->relay);
 
     cluster->hold_task.handler = p2d_hold_watchdog;
@@ -298,28 +349,7 @@ static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
         held = limit;   // watchdog release: the driver stopped at end of travel
     }
 
-    if (held <= cluster->time_before_dim_ms) {
-        // Short press -> toggle.
-        cluster->on_off = !cluster->on_off;
-    } else {
-        uint32_t ramp  = held - cluster->time_before_dim_ms;
-        uint8_t  delta = level_delta_for_ramp(cluster, ramp);
-        uint8_t  used_dir;
-
-        if (!cluster->on_off) {
-            // From off, the driver switches on and ramps up from the minimum.
-            cluster->on_off        = 1;
-            cluster->current_level = clamp_level(cluster, cluster->min_level + delta);
-            used_dir               = ZCL_LEVEL_MOVE_UP;
-        } else {
-            used_dir = cluster->next_dir;
-            int32_t nl = used_dir == ZCL_LEVEL_MOVE_UP
-                           ? (int32_t)cluster->current_level + delta
-                           : (int32_t)cluster->current_level - delta;
-            cluster->current_level = clamp_level(cluster, nl);
-        }
-        cluster->next_dir = opposite_dir(used_dir);
-    }
+    p2d_apply_press(cluster, held, cluster->press_started_off);
 
     p2d_report_state(cluster);
     p2d_store_nv(cluster);
@@ -397,6 +427,7 @@ p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_i
     case ZCL_CMD_LEVEL_STOP:
     case ZCL_CMD_LEVEL_STOP_WITH_ON_OFF:
         p2d_hold_stop(cluster);
+        p2d_cancel_sequence(cluster);
         break;
 
     default:
