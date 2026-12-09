@@ -132,7 +132,7 @@ static void p2d_seq_run_step(void *arg) {
     if (step->level) {
         if (!cluster->seq_pressing) {
             cluster->seq_pressing     = 1;
-            cluster->press_started_off = !cluster->on_off;
+            cluster->press_from_off = !cluster->on_off;
             cluster->hold_started_at  = hal_millis();
         }
         relay_on(cluster->relay);
@@ -141,7 +141,7 @@ static void p2d_seq_run_step(void *arg) {
         if (cluster->seq_pressing) {
             cluster->seq_pressing = 0;
             p2d_apply_press(cluster, hal_millis() - cluster->hold_started_at,
-                            cluster->press_started_off);
+                            cluster->press_from_off);
         }
     }
     cluster->step_idx++;
@@ -174,7 +174,7 @@ static void p2d_cancel_sequence(zigbee_p2d_cluster *cluster) {
         relay_off(cluster->relay);
         cluster->seq_pressing = 0;
         p2d_apply_press(cluster, hal_millis() - cluster->hold_started_at,
-                        cluster->press_started_off);
+                        cluster->press_from_off);
     }
     p2d_report_state(cluster);
     p2d_store_nv(cluster);
@@ -326,7 +326,7 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
     }
     p2d_cancel_sequence(cluster);
     cluster->hold_active       = 1;
-    cluster->press_started_off = !cluster->on_off;
+    cluster->press_from_off = !cluster->on_off;
     cluster->hold_started_at   = hal_millis();
     relay_on(cluster->relay);
 
@@ -349,7 +349,7 @@ static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
         held = limit;   // watchdog release: the driver stopped at end of travel
     }
 
-    p2d_apply_press(cluster, held, cluster->press_started_off);
+    p2d_apply_press(cluster, held, cluster->press_from_off);
 
     p2d_report_state(cluster);
     p2d_store_nv(cluster);
