@@ -99,7 +99,7 @@ static void p2d_apply_press(zigbee_p2d_cluster *cluster, uint32_t held,
         // From off, the driver switches on and ramps up from the minimum.
         cluster->on_off        = 1;
         cluster->current_level = clamp_level(cluster, cluster->min_level + delta);
-        used_dir               = ZCL_LEVEL_MOVE_UP;
+        used_dir = ZCL_LEVEL_MOVE_UP;
     } else {
         used_dir = cluster->next_dir;
         int32_t nl = used_dir == ZCL_LEVEL_MOVE_UP
@@ -131,9 +131,9 @@ static void p2d_seq_run_step(void *arg) {
     p2d_seq_step_t *step = &cluster->steps[cluster->step_idx];
     if (step->level) {
         if (!cluster->seq_pressing) {
-            cluster->seq_pressing     = 1;
-            cluster->press_from_off = !cluster->on_off;
-            cluster->hold_started_at  = hal_millis();
+            cluster->seq_pressing    = 1;
+            cluster->press_from_off  = !cluster->on_off;
+            cluster->hold_started_at = hal_millis();
         }
         relay_on(cluster->relay);
     } else {
@@ -153,12 +153,12 @@ static void p2d_seq_run_step(void *arg) {
 
 static void p2d_seq_start(zigbee_p2d_cluster *cluster, uint8_t on_off,
                           uint8_t level, uint8_t next_dir) {
-    cluster->pending_on_off  = on_off;
-    cluster->pending_level   = level;
+    cluster->pending_on_off   = on_off;
+    cluster->pending_level    = level;
     cluster->pending_next_dir = next_dir;
-    cluster->step_idx        = 0;
-    cluster->seq_pressing    = 0;
-    cluster->busy            = 1;
+    cluster->step_idx         = 0;
+    cluster->seq_pressing     = 0;
+    cluster->busy             = 1;
     p2d_seq_run_step(cluster);
 }
 
@@ -199,8 +199,8 @@ static void p2d_set_onoff(zigbee_p2d_cluster *cluster, uint8_t target_on) {
     if (target_on == cluster->on_off) {
         return;
     }
-    cluster->steps[0] = (p2d_seq_step_t){ 1, cluster->pulse_ms };
-    cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
+    cluster->steps[0]   = (p2d_seq_step_t){ 1, cluster->pulse_ms };
+    cluster->steps[1]   = (p2d_seq_step_t){ 0, 0 };
     cluster->step_count = 2;
     // Level and direction are preserved; the driver remembers brightness.
     p2d_seq_start(cluster, target_on, cluster->current_level, cluster->next_dir);
@@ -239,7 +239,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
         uint32_t ramp = ramp_ms_for_delta(cluster, target - cluster->min_level);
         cluster->steps[0] =
             (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp };
-        cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
+        cluster->steps[1]   = (p2d_seq_step_t){ 0, 0 };
         cluster->step_count = 2;
         p2d_seq_start(cluster, 1, target, ZCL_LEVEL_MOVE_DOWN);
         return;
@@ -253,7 +253,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
 
     uint8_t needed_dir =
         target < cluster->current_level ? ZCL_LEVEL_MOVE_DOWN : ZCL_LEVEL_MOVE_UP;
-    uint8_t  delta        = target > cluster->current_level
+    uint8_t delta = target > cluster->current_level
                               ? target - cluster->current_level
                               : cluster->current_level - target;
     uint32_t ramp         = ramp_ms_for_delta(cluster, delta);
@@ -263,7 +263,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
         // Direction already correct: one hold does it.
         cluster->steps[0] =
             (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp };
-        cluster->steps[1] = (p2d_seq_step_t){ 0, 0 };
+        cluster->steps[1]   = (p2d_seq_step_t){ 0, 0 };
         cluster->step_count = 2;
     } else {
         // Wrong direction: do a tiny hold to consume the current direction and
@@ -275,7 +275,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
         cluster->steps[1] = (p2d_seq_step_t){ 0, cluster->flip_pulse_ms };
         cluster->steps[2] =
             (p2d_seq_step_t){ 1, cluster->time_before_dim_ms + ramp + cluster->flip_pulse_ms };
-        cluster->steps[3] = (p2d_seq_step_t){ 0, 0 };
+        cluster->steps[3]   = (p2d_seq_step_t){ 0, 0 };
         cluster->step_count = 4;
     }
     p2d_seq_start(cluster, 1, target, end_next_dir);
@@ -325,9 +325,9 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
         return;
     }
     p2d_cancel_sequence(cluster);
-    cluster->hold_active       = 1;
-    cluster->press_from_off = !cluster->on_off;
-    cluster->hold_started_at   = hal_millis();
+    cluster->hold_active     = 1;
+    cluster->press_from_off  = !cluster->on_off;
+    cluster->hold_started_at = hal_millis();
     relay_on(cluster->relay);
 
     cluster->hold_task.handler = p2d_hold_watchdog;
