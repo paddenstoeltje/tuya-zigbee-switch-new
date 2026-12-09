@@ -253,7 +253,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
 
     uint8_t needed_dir =
         target < cluster->current_level ? ZCL_LEVEL_MOVE_DOWN : ZCL_LEVEL_MOVE_UP;
-    uint8_t delta = target > cluster->current_level
+    uint8_t  delta        = target > cluster->current_level
                               ? target - cluster->current_level
                               : cluster->current_level - target;
     uint32_t ramp         = ramp_ms_for_delta(cluster, delta);
