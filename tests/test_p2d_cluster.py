@@ -9,6 +9,7 @@ from tests.zcl_consts import (
     ZCL_CLUSTER_ON_OFF,
     ZCL_CMD_LEVEL_MOVE,
     ZCL_CMD_LEVEL_MOVE_TO_LEVEL_WITH_ON_OFF,
+    ZCL_CMD_LEVEL_MOVE_WITH_ON_OFF,
     ZCL_CMD_LEVEL_STOP,
     ZCL_CMD_ONOFF_OFF,
     ZCL_CMD_ONOFF_ON,
@@ -79,6 +80,24 @@ def test_move_from_off_ends_on_with_ramped_level(dev: Device):
     stop(dev)
     assert on_off(dev)
     assert abs(level(dev) - (attr(dev, ATTR_MIN_LEVEL) + 127)) <= 5
+
+
+def test_plain_stop_after_move_with_onoff_from_off(dev: Device):
+    assert int(dev.read_zigbee_attr(EP, ZCL_CLUSTER_LEVEL_CONTROL, 0x000F)) == 0
+    dev.call_zigbee_cmd(
+        EP, ZCL_CLUSTER_LEVEL_CONTROL, ZCL_CMD_LEVEL_MOVE_WITH_ON_OFF,
+        bytes([ZCL_LEVEL_MOVE_UP, 50]),
+    )
+    dev.step_time(attr(dev, ATTR_TIME_BEFORE_DIM) + 500)
+    assert relay_closed(dev)
+    assert not on_off(dev)
+    # Telink checks ExecuteIfOff before forwarding plain STOP while off.
+    options = int(dev.read_zigbee_attr(EP, ZCL_CLUSTER_LEVEL_CONTROL, 0x000F))
+    assert options & 0x01
+    stop(dev)
+    assert not relay_closed(dev)
+    assert on_off(dev)
+    assert int(dev.read_zigbee_attr(EP, ZCL_CLUSTER_LEVEL_CONTROL, 0x000F)) == 0
 
 
 def test_short_move_stop_toggles(dev: Device):

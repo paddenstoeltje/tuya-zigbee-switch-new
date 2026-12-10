@@ -121,6 +121,8 @@ Ported straight from your Node‑RED model, defaults **75 / 1000 / 3000 / 100 ms
   short flip‑hold first (and compensates the main ramp for it).
 - **From off → a brightness** → single hold that turns the driver on and ramps
   up from `min_level`.
+- **Level Control Options** → ExecuteIfOff is enabled while the relay is active
+  so a plain Stop can release a hold that started while the tracked state was off.
 - **Local wall button** → short press toggles, longer hold dims; direction
   alternates each hold, exactly like the driver.
 - State + brightness + all timings persist to NV across power loss. On boot the

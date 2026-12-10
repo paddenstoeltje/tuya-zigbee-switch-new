@@ -43,6 +43,7 @@ typedef struct {
     // ---- Zigbee-visible attributes (live storage) ----
     uint8_t              on_off;             // On/Off      0x0006 / 0x0000
     uint8_t              current_level;      // LevelCtrl   0x0008 / 0x0000  (1..254)
+    uint8_t              level_options;      // LevelCtrl   0x0008 / 0x000f
     uint8_t              startup_mode;       // On/Off      0x0006 / 0x4003
     uint16_t             pulse_ms;           // 0xff10  on/off toggle pulse length
     uint16_t             time_before_dim_ms; // 0xff11  hold time before ramp starts
@@ -53,7 +54,7 @@ typedef struct {
     uint16_t             max_hold_ms;        // 0xff16  max continuous relay closure
 
     hal_zigbee_attribute onoff_attr_infos[9];
-    hal_zigbee_attribute level_attr_infos[1];
+    hal_zigbee_attribute level_attr_infos[2];
 
     // ---- runtime state (not exposed) ----
     uint8_t              busy;    // a generated pulse/ramp sequence is running

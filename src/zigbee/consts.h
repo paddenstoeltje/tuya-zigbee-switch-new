@@ -75,6 +75,7 @@
 
 // Level control cluster
 #define ZCL_ATTR_LEVEL_CURRENT_LEVEL       0x0000
+#define ZCL_ATTR_LEVEL_OPTIONS             0x000f
 
 // OnOff configuration cluster
 

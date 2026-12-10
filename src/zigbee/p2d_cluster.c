@@ -10,6 +10,8 @@
 
 #include <stddef.h>
 
+#define P2D_LEVEL_EXECUTE_IF_OFF    0x01
+
 // ---------------------------------------------------------------------------
 // forward declarations
 // ---------------------------------------------------------------------------
@@ -56,6 +58,7 @@ static uint32_t ramp_ms_for_delta(zigbee_p2d_cluster *c, uint8_t delta_level) {
 // the end of travel, it does not wrap around.
 static uint8_t level_delta_for_ramp(zigbee_p2d_cluster *c, uint32_t ramp_ms) {
     uint32_t delta = ramp_ms * 254 / c->max_dim_time_ms;
+
     if (delta > 254) {
         delta = 254;
     }
@@ -66,6 +69,7 @@ static uint8_t level_delta_for_ramp(zigbee_p2d_cluster *c, uint32_t ramp_ms) {
 // full sweep, so legitimate dimming is never cut short.
 static uint32_t p2d_hold_limit_ms(zigbee_p2d_cluster *c) {
     uint32_t full_sweep = (uint32_t)c->time_before_dim_ms + c->max_dim_time_ms + 500;
+
     return c->max_hold_ms > full_sweep ? c->max_hold_ms : full_sweep;
 }
 
@@ -116,6 +120,7 @@ static void p2d_seq_finalize(zigbee_p2d_cluster *cluster) {
     cluster->current_level = cluster->pending_level;
     cluster->next_dir      = cluster->pending_next_dir;
     cluster->busy          = 0;
+    cluster->level_options = 0;
     p2d_report_state(cluster);
     p2d_store_nv(cluster);
 }
@@ -159,6 +164,7 @@ static void p2d_seq_start(zigbee_p2d_cluster *cluster, uint8_t on_off,
     cluster->step_idx         = 0;
     cluster->seq_pressing     = 0;
     cluster->busy             = 1;
+    cluster->level_options    = P2D_LEVEL_EXECUTE_IF_OFF;
     p2d_seq_run_step(cluster);
 }
 
@@ -167,7 +173,8 @@ static void p2d_cancel_sequence(zigbee_p2d_cluster *cluster) {
         return;
     }
     hal_tasks_unschedule(&cluster->seq_task);
-    cluster->busy = 0;
+    cluster->busy          = 0;
+    cluster->level_options = 0;
     if (cluster->seq_pressing) {
         // Aborted mid-press: release the relay and account for what the driver
         // did so far, so the tracked state stays correct.
@@ -253,7 +260,7 @@ static void p2d_move_to_level(zigbee_p2d_cluster *cluster, uint8_t target,
 
     uint8_t needed_dir =
         target < cluster->current_level ? ZCL_LEVEL_MOVE_DOWN : ZCL_LEVEL_MOVE_UP;
-    uint8_t  delta        = target > cluster->current_level
+    uint8_t delta = target > cluster->current_level
                               ? target - cluster->current_level
                               : cluster->current_level - target;
     uint32_t ramp         = ramp_ms_for_delta(cluster, delta);
@@ -287,6 +294,7 @@ static void p2d_step_level(zigbee_p2d_cluster *cluster, uint8_t step_mode,
     int32_t base   = cluster->on_off ? cluster->current_level : cluster->min_level;
     int32_t target = step_mode == ZCL_LEVEL_MOVE_UP ? base + step_size
                                                     : base - step_size;
+
     if (target < cluster->min_level) {
         target = cluster->min_level;
     }
@@ -311,6 +319,7 @@ static void p2d_step_level(zigbee_p2d_cluster *cluster, uint8_t step_mode,
 // relay would stay closed indefinitely and only a power cycle would clear it.
 static void p2d_hold_watchdog(void *arg) {
     zigbee_p2d_cluster *cluster = (zigbee_p2d_cluster *)arg;
+
     if (!cluster->hold_active) {
         return;
     }
@@ -326,6 +335,7 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
     }
     p2d_cancel_sequence(cluster);
     cluster->hold_active     = 1;
+    cluster->level_options   = P2D_LEVEL_EXECUTE_IF_OFF;
     cluster->press_from_off  = !cluster->on_off;
     cluster->hold_started_at = hal_millis();
     relay_on(cluster->relay);
@@ -341,9 +351,10 @@ static void p2d_hold_stop(zigbee_p2d_cluster *cluster) {
     }
     hal_tasks_unschedule(&cluster->hold_task);
     relay_off(cluster->relay);
-    cluster->hold_active = 0;
+    cluster->hold_active   = 0;
+    cluster->level_options = 0;
 
-    uint32_t held = hal_millis() - cluster->hold_started_at;
+    uint32_t held  = hal_millis() - cluster->hold_started_at;
     uint32_t limit = p2d_hold_limit_ms(cluster);
     if (held > limit) {
         held = limit;   // watchdog release: the driver stopped at end of travel
@@ -397,6 +408,20 @@ p2d_level_cb_trampoline(uint8_t endpoint, uint16_t cluster_id, uint8_t command_i
         return HAL_ZIGBEE_CMD_SKIPPED;
     }
     uint8_t *p = (uint8_t *)cmd_payload;
+
+#ifdef HAL_TELINK
+    // ExecuteIfOff is temporarily set for STOP; preserve the SDK's normal
+    // off-state filtering for the other plain Level Control commands.
+    if (!cluster->on_off && (cluster->hold_active || cluster->busy) &&
+        command_id <= ZCL_CMD_LEVEL_STEP) {
+        uint16_t offset = command_id == ZCL_CMD_LEVEL_MOVE_TO_LEVEL ? 3 :
+                          command_id == ZCL_CMD_LEVEL_MOVE ? 2 : 4;
+        if (p == NULL || cmd_payload_len < offset + 2 ||
+            p[offset] == 0 || (p[offset] & p[offset + 1]) != P2D_LEVEL_EXECUTE_IF_OFF) {
+            return HAL_ZIGBEE_CMD_PROCESSED;
+        }
+    }
+#endif
 
     switch (command_id) {
     case ZCL_CMD_LEVEL_MOVE_TO_LEVEL:
@@ -482,6 +507,7 @@ static void p2d_load_nv(zigbee_p2d_cluster *cluster) {
     hal_nvm_status_t st =
         hal_nvm_read(NV_ITEM_P2D_CLUSTER_DATA(cluster->p2d_idx),
                      sizeof(p2d_nv_config_t), (uint8_t *)&p2d_nv_buffer);
+
     if (st != HAL_NVM_SUCCESS) {
         return;
     }
@@ -554,7 +580,7 @@ void p2d_cluster_callback_attr_write_trampoline(uint8_t endpoint,
 
 // Give the LED driver time to power up before pushing its input, otherwise the
 // pulse is sent while it is still booting and gets ignored.
-#define P2D_STARTUP_DELAY_MS 2500
+#define P2D_STARTUP_DELAY_MS    2500
 
 static void p2d_apply_startup(void *arg) {
     zigbee_p2d_cluster *cluster = (zigbee_p2d_cluster *)arg;
@@ -606,10 +632,11 @@ void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
     cluster->endpoint = endpoint->endpoint;
 
     // defaults (overridden by NV if present)
-    cluster->on_off             = 0;
-    cluster->current_level      = 254;
-    cluster->next_dir           = ZCL_LEVEL_MOVE_DOWN;
-    cluster->startup_mode       = ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS;
+    cluster->on_off        = 0;
+    cluster->current_level = 254;
+    cluster->level_options = 0;
+    cluster->next_dir      = ZCL_LEVEL_MOVE_DOWN;
+    cluster->startup_mode  = ZCL_START_UP_ONOFF_SET_ONOFF_TO_PREVIOUS;
     if (cluster->pulse_ms == 0) {
         cluster->pulse_ms = 75;
     }
@@ -694,10 +721,13 @@ void p2d_cluster_add_to_endpoint(zigbee_p2d_cluster *cluster,
     SETUP_ATTR_FOR_TABLE(cluster->level_attr_infos, 0,
                          ZCL_ATTR_LEVEL_CURRENT_LEVEL, ZCL_DATA_TYPE_UINT8,
                          ATTR_READONLY, cluster->current_level);
+    // Keep plain STOP deliverable while a hold started from the off state.
+    SETUP_ATTR_FOR_TABLE(cluster->level_attr_infos, 1, ZCL_ATTR_LEVEL_OPTIONS,
+                         ZCL_DATA_TYPE_BITMAP8, ATTR_READONLY, cluster->level_options);
 
-    endpoint->clusters[endpoint->cluster_count].cluster_id      =
+    endpoint->clusters[endpoint->cluster_count].cluster_id =
         ZCL_CLUSTER_LEVEL_CONTROL;
-    endpoint->clusters[endpoint->cluster_count].attribute_count = 1;
+    endpoint->clusters[endpoint->cluster_count].attribute_count = 2;
     endpoint->clusters[endpoint->cluster_count].attributes      =
         cluster->level_attr_infos;
     endpoint->clusters[endpoint->cluster_count].is_server    = 1;
