@@ -338,6 +338,10 @@ static void p2d_hold_start(zigbee_p2d_cluster *cluster) {
     cluster->level_options   = P2D_LEVEL_EXECUTE_IF_OFF;
     cluster->press_from_off  = !cluster->on_off;
     cluster->hold_started_at = hal_millis();
+    // The SDK drops Level commands (incl. Stop with options) while OnOff is
+    // false. The driver switches on during a hold anyway; p2d_hold_stop
+    // recomputes the final state from press_from_off.
+    cluster->on_off = 1;
     relay_on(cluster->relay);
 
     cluster->hold_task.handler = p2d_hold_watchdog;

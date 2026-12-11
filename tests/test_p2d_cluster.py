@@ -90,8 +90,8 @@ def test_plain_stop_after_move_with_onoff_from_off(dev: Device):
     )
     dev.step_time(attr(dev, ATTR_TIME_BEFORE_DIM) + 500)
     assert relay_closed(dev)
-    assert not on_off(dev)
-    # Telink checks ExecuteIfOff before forwarding plain STOP while off.
+    # OnOff reads as on during the hold so the SDK forwards STOP.
+    assert on_off(dev)
     options = int(dev.read_zigbee_attr(EP, ZCL_CLUSTER_LEVEL_CONTROL, 0x000F))
     assert options & 0x01
     stop(dev)
